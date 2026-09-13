@@ -1,5 +1,5 @@
 [package]
-name = "cloud9-raft"
+name = "basisdb-raft"
 version = { workspace = true }
 edition = { workspace = true }
 rust-version = { workspace = true }
@@ -12,7 +12,7 @@ homepage = { workspace = true }
 workspace = true
 
 [dependencies]
-cloud9-core = { workspace = true }
+basisdb-core = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
 

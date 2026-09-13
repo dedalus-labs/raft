@@ -1,5 +1,5 @@
-use cloud9_raft::raft::{Configuration, Message, Payload, Persistent, VoteResponse};
-use cloud9_raft::{Command, ConsensusConfig, NodeId, ProposeError, RaftNode};
+use basisdb_raft::raft::{Configuration, Message, Payload, Persistent, VoteResponse};
+use basisdb_raft::{Command, ConsensusConfig, NodeId, ProposeError, RaftNode};
 
 const VOTERS: &[NodeId] = &[NodeId(0), NodeId(1), NodeId(2)];
 
