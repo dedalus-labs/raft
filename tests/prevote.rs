@@ -10,11 +10,11 @@
 //! Note: Basic `PreVote` mechanics (term not incremented, `PreCandidate` transitions)
 //! are tested in src/raft/precandidate.rs and src/raft/mod.rs.
 
-use cloud9_raft::raft::{
+use basisdb_raft::raft::{
     AppendRequest, Config, Entry, EntryPayload, Message, Payload, PreVoteRequest, PreVoteResponse,
     RaftNode, VoteResponse,
 };
-use cloud9_raft::{Command, NodeId};
+use basisdb_raft::{Command, NodeId};
 
 fn prevote_config(id: NodeId) -> Config {
     Config::new(id).with_election_timeout(10, 20).with_heartbeat_interval(3)

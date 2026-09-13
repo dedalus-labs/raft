@@ -234,7 +234,7 @@ Each section maps to specific tests.
 ### §6.3 Implementing Linearizable Semantics (Client Sessions)
 
 - [x] Clients assigned unique identifiers
-  - Impl: `ClientId` type in `cloud9-raft-io/session.rs`
+  - Impl: `ClientId` type in `basisdb-raft-io/session.rs`
   - Test: `test_register_client_returns_unique_ids`
 
 - [x] Requests carry client_id and sequence number
@@ -256,7 +256,7 @@ Each section maps to specific tests.
 ### §6.4 Processing Read-Only Queries
 
 - [x] Leader must have committed entry from current term before serving reads
-  - Impl: `Leader::can_serve_reads()` in `cloud9-raft/leader.rs`
+  - Impl: `Leader::can_serve_reads()` in `basisdb-raft/leader.rs`
   - Test: `test_cannot_serve_reads_without_current_term_commit`
 
 - [x] Read index = commit index at time of request
@@ -264,7 +264,7 @@ Each section maps to specific tests.
   - Test: `test_read_index_returns_commit_index`
 
 - [x] Heartbeat round confirms leadership before serving read
-  - Impl: `ReadIndexCoordinator` in `cloud9-raft-io/read_index.rs`
+  - Impl: `ReadIndexCoordinator` in `basisdb-raft-io/read_index.rs`
   - Test: `test_read_completes_on_quorum`
 
 - [x] Read completes when majority acknowledges heartbeat
@@ -345,7 +345,7 @@ Additional §9.4 behaviors tested in `tests/prevote.rs`:
 
 ## Test Status
 
-Run: `cargo test --package cloud9-raft --package cloud9-raft-io`
+Run: `cargo test --package basisdb-raft --package basisdb-raft-io`
 
 Legend:
 - [ ] Not implemented

@@ -1,4 +1,4 @@
-# cloud9-consensus Architecture
+# basisdb-raft Architecture
 
 Design decisions for our Raft implementation.
 
@@ -53,7 +53,7 @@ For Spanner-like sharding, we'll run thousands of Raft groups per node. Pure sta
 
 ## Comparison to Alternatives
 
-| Aspect | raft-rs (TiKV) | async-raft | cloud9-consensus |
+| Aspect | raft-rs (TiKV) | async-raft | basisdb-consensus |
 |--------|---------------|------------|------------------|
 | I/O model | Pure state machine | Async runtime | Pure state machine |
 | Dependencies | protobuf | tokio | serde only |
@@ -119,7 +119,7 @@ We don't dictate. We coordinate.
 
 ### Comparison to Other Implementations
 
-| Aspect | raft-rs | async-raft | cloud9-consensus |
+| Aspect | raft-rs | async-raft | basisdb-consensus |
 |--------|---------|------------|------------------|
 | Data location | In Raft messages | Streamed via handles | Out-of-band |
 | Memory overhead | Full snapshot | Chunked buffer | Zero |

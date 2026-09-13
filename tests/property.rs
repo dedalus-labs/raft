@@ -9,11 +9,11 @@ use std::collections::BTreeMap;
 
 use proptest::prelude::*;
 
-use cloud9_raft::raft::{
+use basisdb_raft::raft::{
     AppendRequest, AppendResponse, Config, Event, Message, Payload, PreVoteRequest,
     PreVoteResponse, RaftNode, VoteRequest, VoteResponse,
 };
-use cloud9_raft::{LogIndex, NodeId, Term};
+use basisdb_raft::{LogIndex, NodeId, Term};
 
 // --- Test Configuration ---
 

@@ -13,8 +13,8 @@ use proptest::prelude::*;
 use proptest::test_runner::Config;
 use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state_machine};
 
-use cloud9_raft::raft::{Config as RaftConfig, Effects, Message, RaftNode};
-use cloud9_raft::{NodeId, Term};
+use basisdb_raft::raft::{Config as RaftConfig, Effects, Message, RaftNode};
+use basisdb_raft::{NodeId, Term};
 
 // --- Configuration ---
 
@@ -216,7 +216,8 @@ impl StateMachineTest for RaftClusterSUT {
             Transition::Propose(idx) => {
                 if idx < state.nodes.len()
                     && state.nodes[idx].is_leader()
-                    && let Ok((_, effects)) = state.nodes[idx].propose(cloud9_raft::Command(vec![]))
+                    && let Ok((_, effects)) =
+                        state.nodes[idx].propose(basisdb_raft::Command(vec![]))
                 {
                     state.process_effects(&effects);
                 }
