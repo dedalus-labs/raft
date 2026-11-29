@@ -1,12 +1,15 @@
 ---
-description: Raft consensus you drive yourself.
+description: Sans-IO Raft for Rust. You bring the I/O.
 ---
 
 # dedalus-raft
 
-A Raft state machine with no threads, sockets, disks or clocks inside. You
-feed it ticks and messages. It tells you what to persist, what to send and
-what has committed. Same inputs, same outputs.
+Sans-IO Raft for Rust. You bring the I/O.
+
+No threads, sockets, disks or clocks inside. You feed it ticks and
+messages. It tells you what to persist, what to send and what has
+committed. Same inputs, same outputs, so every run can be replayed and
+every bug reproduced.
 
 ```toml
 [dependencies]

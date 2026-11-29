@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 site_name: dedalus-raft
-site_description: Raft consensus you drive yourself.
+site_description: Sans-IO Raft for Rust. You bring the I/O.
 site_url: https://oss.dedaluslabs.ai/raft
 repo_url: https://github.com/dedalus-labs/raft
 repo_name: dedalus-labs/raft

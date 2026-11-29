@@ -14,7 +14,7 @@
     )
 )]
 
-//! Raft consensus you drive yourself, inspired by Diego Ongaro's dissertation.
+//! Sans-IO Raft. You bring the I/O. Inspired by Diego Ongaro's dissertation.
 //!
 //! The library never touches the network, disk or clock: you feed it ticks and messages,
 //! and it tells you what to persist and what to send.

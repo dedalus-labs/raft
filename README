@@ -1,11 +1,12 @@
 raft
 ----
 
-Raft consensus you drive yourself. Rust. Pre-release.
+Sans-IO Raft for Rust. You bring the I/O. Pre-release.
 
-The state machine has no threads, sockets, disks or clocks inside. You
-feed it ticks and messages. It tells you what to persist, what to send
-and what has committed. Same inputs, same outputs.
+No threads, sockets, disks or clocks inside. You feed it ticks and
+messages. It tells you what to persist, what to send and what has
+committed. Same inputs, same outputs, so every run can be replayed and
+every bug reproduced.
 
 It started from Diego Ongaro's dissertation, Consensus: Bridging Theory
 and Practice, and grows from there. DISSERTATION_CHECKLIST.md maps each
