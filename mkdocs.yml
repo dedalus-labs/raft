@@ -1,0 +1,134 @@
+# Copyright (c) 2026 Dedalus Labs, Inc. and its contributors
+# SPDX-License-Identifier: MIT
+
+site_name: dedalus-raft
+site_description: Raft consensus you drive yourself.
+site_url: https://oss.dedaluslabs.ai/raft
+repo_url: https://github.com/dedalus-labs/raft
+repo_name: dedalus-labs/raft
+site_author: Dedalus Labs
+
+exclude_docs: |
+  requirements.txt
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/theme-light-dark
+        name: "Theme: auto (click for light)"
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-sunny
+        name: "Theme: light (click for dark)"
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-night
+        name: "Theme: dark (click for auto)"
+  features:
+    - navigation.path
+    - navigation.instant
+    - navigation.instant.prefetch
+    - navigation.instant.progress
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - navigation.tracking
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - search.suggest
+    - search.highlight
+    - toc.follow
+  icon:
+    repo: fontawesome/brands/github
+
+plugins:
+  - search
+  - llmstxt:
+      full_output: llms-full.txt
+      markdown_description: |
+        dedalus-raft is a Raft state machine in Rust with no I/O inside. The
+        caller feeds it ticks and messages and performs the persistence and
+        network sends it asks for. Covers leader election with PreVote and
+        check-quorum, pipelined replication, membership changes, snapshots,
+        leadership transfer, and read-index and lease reads.
+      sections:
+        Start:
+          - quickstart.md
+          - guide.md
+        Reference:
+          - simulator.md
+          - design.md
+          - dissertation.md
+  - llmstxt-md:
+      enable_markdown_urls: true
+      enable_llms_txt: false
+      enable_llms_full: false
+      enable_copy_button: true
+      copy_button_text: "Copy page"
+      copy_button_position:
+        top: "80px"
+        right: "20px"
+        z_index: "2000"
+      copy_button_style:
+        background: "#fffdfb"
+        color: "#7b666d"
+        border: "1px solid #eadce0"
+        padding: "8px 16px"
+        border_radius: "8px"
+        font_size: "13px"
+        font_weight: "400"
+        box_shadow: "none"
+      sections:
+        All:
+          - "*.md"
+          - "**/*.md"
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.magiclink
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.keys
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - tables
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+      anchorlink: true
+
+nav:
+  - Home: index.md
+  - Quick start: quickstart.md
+  - Driving a node: guide.md
+  - Simulator: simulator.md
+  - Design: design.md
+  - Dissertation map: dissertation.md
+
+extra_css:
+  - assets/theme.css
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/dedalus-labs/raft
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
