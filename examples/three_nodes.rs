@@ -9,11 +9,10 @@
 // An example's output is the point of running it.
 #![allow(clippy::print_stdout)]
 
+// --8<-- [start:example]
 use dedalus_raft::raft::{Config, Effects, EntryPayload, Message};
 use dedalus_raft::{Command, NodeId, RaftNode};
 
-/// Persist, then send: a vote or an ack must never leave before its write.
-/// A leader may send first and report the write afterwards.
 fn handle(node: &mut RaftNode, mut effects: Effects, network: &mut Vec<Message>) {
     if effects.persist && node.is_leader() {
         network.append(&mut effects.messages);
@@ -23,7 +22,6 @@ fn handle(node: &mut RaftNode, mut effects: Effects, network: &mut Vec<Message>)
     network.append(&mut effects.messages);
 }
 
-/// Tick every node once, then deliver every message in flight.
 fn round(nodes: &mut [RaftNode], network: &mut Vec<Message>) {
     for node in nodes.iter_mut() {
         let effects = node.tick();
@@ -83,3 +81,4 @@ fn main() {
         node.advance(applied);
     }
 }
+// --8<-- [end:example]
