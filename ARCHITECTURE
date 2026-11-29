@@ -1,0 +1,64 @@
+Architecture
+------------
+
+A RaftNode is one member of one group. It is a value you own, not a
+task that runs.
+
+    effects = node.tick()
+    effects = node.step(message)
+    (index, effects) = node.propose(command)
+
+Every call returns Effects: whether persistent state changed, the
+messages to send, the followers that need a snapshot, and a snapshot to
+install. Persist before you send. A leader may send its own appends
+first and report the write afterwards with disk_write_complete. Read
+committed entries from the log up to commit_index, apply them, then call
+advance.
+
+Time is ticks. One tick is whatever you say it is. Election timeouts and
+leases are counted in ticks, so the library never reads a clock and the
+same inputs always produce the same outputs.
+
+Roles
+-----
+Follower, PreCandidate, Candidate and Leader each own their state and
+handle the messages that concern them. Core holds what every role
+shares: term, vote, log, configuration and the tick count.
+
+Replication
+-----------
+The leader tracks each follower as probing, replicating or awaiting a
+snapshot. A replicating follower gets pipelined appends up to a window,
+batched by entry count and bytes. A follower whose next entries were
+compacted away is sent a snapshot.
+
+Snapshots
+---------
+The library never holds snapshot bytes. It names the followers that need
+one, learns how each transfer ended from report_snapshot, and tells a
+follower when to install one. You choose the transport and the storage.
+
+Membership
+----------
+One voter at a time, or joint consensus when more than one voter
+changes. Learners receive the log and never vote.
+
+Reads
+-----
+request_read_index starts a round and read_index_ready says when the
+read may be served. With leases on, a leader that heard from a quorum
+recently serves reads without a round.
+
+Code
+----
+src/raft/mod.rs          RaftNode, the public surface
+src/raft/core.rs         state every role shares
+src/raft/follower.rs     follower
+src/raft/precandidate.rs PreVote
+src/raft/candidate.rs    election
+src/raft/leader.rs       leader, with leader/replication.rs,
+                         leader/read.rs and leader/transfer.rs
+src/raft/progress.rs     replication progress per follower
+src/raft/log.rs          the log and its compaction
+src/raft/membership.rs   configurations and changes
+src/raft/event.rs        messages and effects

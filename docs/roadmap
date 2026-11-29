@@ -1,0 +1,12 @@
+Roadmap
+-------
+
+Many groups per process: one transport and one tick loop carrying many
+RaftNodes, with work batched across groups.
+
+A log interface, so a long log can live on disk instead of in memory.
+
+Commands as shared buffers, so entries are not copied on the way to the
+network and the state machine.
+
+A crates.io release.

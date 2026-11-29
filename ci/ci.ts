@@ -97,7 +97,7 @@ export default workflow({
           id: 'cind-token',
           uses: createAppTokenV3,
           with: {
-            'app-id': '2516169',
+            'client-id': 'Iv23liigdxfN3O2wW4Of',
             'private-key': secret('CIND_BOT_APP_PRIVATE_KEY'),
             'permission-contents': 'write',
             'permission-issues': 'write',
