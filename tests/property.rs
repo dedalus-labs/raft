@@ -8,17 +8,17 @@
 //!
 //! Uses proptest to verify invariants hold under random event sequences.
 //!
-//! Run with: `cargo test -p basisdb-tests --test property`
+//! Run with: `cargo test --test property`
 
 use std::collections::BTreeMap;
 
 use proptest::prelude::*;
 
-use basisdb_raft::raft::{
+use dedalus_raft::raft::{
     AppendRequest, AppendResponse, Config, Event, Message, Payload, PreVoteRequest,
     PreVoteResponse, RaftNode, VoteRequest, VoteResponse,
 };
-use basisdb_raft::{LogIndex, NodeId, Term};
+use dedalus_raft::{LogIndex, NodeId, Term};
 
 // --- Test Configuration ---
 

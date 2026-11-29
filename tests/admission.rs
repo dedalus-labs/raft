@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: MIT
 //===----------------------------------------------------------------------===//
 
-use basisdb_raft::raft::{
+use dedalus_raft::raft::{
     AppendResponse, Configuration, Message, Payload, Persistent, VoteResponse,
 };
-use basisdb_raft::{Command, ConsensusConfig, NodeId, ProposeError, RaftNode};
+use dedalus_raft::{Command, ConsensusConfig, NodeId, ProposeError, RaftNode};
 
 const VOTERS: &[NodeId] = &[NodeId(0), NodeId(1), NodeId(2)];
 

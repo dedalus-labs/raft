@@ -1,17 +1,44 @@
 [package]
-name = "basisdb-raft"
-version = { workspace = true }
-edition = { workspace = true }
-rust-version = { workspace = true }
-license = { workspace = true }
-authors = { workspace = true }
-repository = { workspace = true }
-homepage = { workspace = true }
-
-[lints]
-workspace = true
+name = "dedalus-raft"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+authors = ["Dedalus Labs <oss@dedaluslabs.ai>"]
+description = "Raft consensus you drive yourself: no threads, sockets or clocks inside, inspired by Ongaro's dissertation"
+repository = "https://github.com/dedalus-labs/raft"
+readme = "README.md"
+keywords = ["raft", "consensus", "distributed-systems", "replication", "sans-io"]
+categories = ["algorithms", "concurrency"]
 
 [dependencies]
-base64 = { workspace = true }
-serde = { workspace = true }
-tracing = { workspace = true }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+hegeltest = "=0.54.2"
+proptest = "1.5"
+
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -2 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+similar_names = "allow"
+too_many_arguments = "allow"
+too_many_lines = "allow"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+exit = "warn"
+get_unwrap = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"

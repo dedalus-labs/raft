@@ -12,8 +12,8 @@
 //! because resending matched entries is safe, only wasted work.
 #![allow(clippy::expect_used, clippy::cast_possible_truncation)]
 
-use basisdb_raft::raft::{AppendResponse, Config, Message, Payload, RaftNode};
-use basisdb_raft::{Command, NodeId};
+use dedalus_raft::raft::{AppendResponse, Config, Message, Payload, RaftNode};
+use dedalus_raft::{Command, NodeId};
 
 const IDS: [NodeId; 3] = [NodeId(1), NodeId(2), NodeId(3)];
 

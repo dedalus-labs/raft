@@ -8,22 +8,22 @@ single-server membership changes" (July 10, 2015).
 
 The code cites the same section at each rule site, as `// §3.6.2: ...` or
 `// Figure 3.1, ...`. Paths below are relative to the repository root. Library
-paths start at `consensus/basisdb-raft/src/`, and node paths at
-`basisdb-node/src/`.
+paths start at `src/`, and node paths at
+[`basisdb-node/src/`](https://github.com/dedalus-labs/basisdb/tree/main/basisdb-node/src) in BasisDB.
 
 The test column names one of four kinds of check:
 
 - A simulator invariant. `raft_safety` and `raft_lease_safety` in
-  `tests/raft/simulation.rs` drive four nodes through message loss,
+  `tests/simulation.rs` drive four nodes through message loss,
   duplication, reordering, partitions, crashes, restarts, snapshots,
   membership changes and leadership transfers. After every step,
-  `tests/raft/simulation/checks.rs` checks Election Safety, Leader
+  `tests/simulation/checks.rs` checks Election Safety, Leader
   Append-Only, Log Matching, Leader Completeness, State Machine Safety, the
   commit bound, Snapshot Safety, Read Index Safety and Lease Safety.
-- A scenario test, named by function, in `tests/raft/*.rs`, in a library
-  module's `tests`, or in `basisdb-node/src/tests/`.
+- A scenario test, named by function, in `tests/*.rs`, in a library
+  module's `tests`, or in [`basisdb-node/src/tests/`](https://github.com/dedalus-labs/basisdb/tree/main/basisdb-node/src/tests) in BasisDB.
 - The Jepsen `linearizable` checker, a Knossos compare-and-set register per
-  key under the `kill-leader` nemesis (`tests/jepsen/src/basisdb/jepsen.clj`).
+  key under the `kill-leader` nemesis (BasisDB's [`tests/jepsen`](https://github.com/dedalus-labs/basisdb/tree/main/tests/jepsen)).
 - An Antithesis property, quoted, from `tests/cluster/driver/workload.py`.
 
 "Untested" means no test asserts the rule, even if tests run the code.

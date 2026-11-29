@@ -14,7 +14,10 @@
     )
 )]
 
-//! Consensus drivers for BasisDB clusters.
+//! Raft consensus you drive yourself, inspired by Diego Ongaro's dissertation.
+//!
+//! The library never touches the network, disk or clock: you feed it ticks and messages,
+//! and it tells you what to persist and what to send.
 //!
 //! This crate provides a library-style Raft implementation where the consensus
 //! state machine is pure (no I/O). The caller drives the state machine and
@@ -140,8 +143,8 @@ impl ReplicaConfig {
 /// The consensus driver interface.
 ///
 /// This trait abstracts over different consensus implementations.
-/// BasisDB ships with Raft, but the interface allows clean separation
-/// between consensus logic and the rest of the database.
+/// Raft is one implementation; the interface keeps consensus separate from
+/// the state machine it replicates.
 pub trait ConsensusDriver {
     /// Propose a command for replication.
     ///

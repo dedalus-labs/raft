@@ -10,8 +10,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use basisdb_raft::Term;
-use basisdb_raft::raft::RaftNode;
+use dedalus_raft::Term;
+use dedalus_raft::raft::RaftNode;
 use hegel::TestCase;
 
 use super::{Cluster, NODES};

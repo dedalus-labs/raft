@@ -14,8 +14,8 @@
 
 use std::collections::HashMap;
 
-use basisdb_raft::raft::{AppendResponse, Config, Message, Payload, RaftNode};
-use basisdb_raft::{Command, LogIndex, NodeId};
+use dedalus_raft::raft::{AppendResponse, Config, Message, Payload, RaftNode};
+use dedalus_raft::{Command, LogIndex, NodeId};
 
 fn optimized_config(id: NodeId) -> Config {
     Config::new(id)
@@ -83,7 +83,7 @@ impl TestCluster {
     }
 
     fn commit_index(&self, id: NodeId) -> LogIndex {
-        self.nodes.get(&id).map_or(0, basisdb_raft::RaftNode::commit_index)
+        self.nodes.get(&id).map_or(0, dedalus_raft::RaftNode::commit_index)
     }
 
     fn propose(&mut self, leader_id: NodeId, data: Vec<u8>) -> Option<(LogIndex, Vec<Message>)> {

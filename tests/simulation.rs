@@ -27,10 +27,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use hegel::TestCase;
 use hegel::generators as gs;
 
-use basisdb_raft::raft::{
+use dedalus_raft::raft::{
     Config, ConfigChange, Entry, Members, Message, Persistent, RaftNode, ReadOnly, SnapshotOutcome,
 };
-use basisdb_raft::{Command, LogIndex, NodeId, ReadIndex, Term};
+use dedalus_raft::{Command, LogIndex, NodeId, ReadIndex, Term};
 
 #[path = "simulation/checks.rs"]
 mod checks;
@@ -49,7 +49,7 @@ use stats::Stats;
 // yield configurations with disjoint quorums (Ongaro's 2015 raft-dev bug).
 const NODES: usize = 4;
 
-// Mirrors basisdb_node::raft_config, so the simulation runs the production policy.
+// Mirrors the policy BasisDB's node runs in production (`basisdb_node::raft_config`).
 fn config(id: NodeId, read_only: ReadOnly) -> Config {
     let mut config = Config::new(id).with_read_only(read_only);
     config.max_bytes_per_msg = 128 * 1024;

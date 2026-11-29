@@ -17,11 +17,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use basisdb_raft::raft::{
+use dedalus_raft::raft::{
     AppendRequest, Config, Effects, Entry, EntryPayload, Message, Payload, PreVoteRequest,
     PreVoteResponse, RaftNode, VoteResponse,
 };
-use basisdb_raft::{Command, NodeId};
+use dedalus_raft::{Command, NodeId};
 
 fn prevote_config(id: NodeId) -> Config {
     Config::new(id).with_election_timeout(10, 20).with_heartbeat_interval(3)

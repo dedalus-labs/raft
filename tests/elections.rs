@@ -10,8 +10,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use basisdb_raft::raft::{Config, ConfigChange, Effects, Message, RaftNode};
-use basisdb_raft::{Command, NodeId};
+use dedalus_raft::raft::{Config, ConfigChange, Effects, Message, RaftNode};
+use dedalus_raft::{Command, NodeId};
 
 const VOTERS: [NodeId; 3] = [NodeId(1), NodeId(2), NodeId(3)];
 const ELECTION_TIMEOUT: (u64, u64) = (10, 20);

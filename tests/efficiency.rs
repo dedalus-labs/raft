@@ -12,15 +12,15 @@
 //! - No infinite loops or unbounded retries
 //! - Efficient handling of edge cases (partitions, simultaneous events)
 //!
-//! Uses only the public API of basisdb-raft.
+//! Uses only the public API of dedalus-raft.
 
 use std::collections::HashMap;
 
-use basisdb_raft::raft::{
+use dedalus_raft::raft::{
     AppendRequest, AppendResponse, Config, Entry, EntryPayload, Message, Payload, PreVoteResponse,
     RaftNode, VoteResponse,
 };
-use basisdb_raft::{Command, NodeId};
+use dedalus_raft::{Command, NodeId};
 
 fn test_config(id: NodeId) -> Config {
     Config::new(id).with_election_timeout(10, 20).with_heartbeat_interval(3)
@@ -111,11 +111,11 @@ impl TestCluster {
     }
 
     fn term(&self, id: NodeId) -> u64 {
-        self.nodes.get(&id).map_or(0, basisdb_raft::RaftNode::term)
+        self.nodes.get(&id).map_or(0, dedalus_raft::RaftNode::term)
     }
 
     fn max_term(&self) -> u64 {
-        self.nodes.values().map(basisdb_raft::RaftNode::term).max().unwrap_or(0)
+        self.nodes.values().map(dedalus_raft::RaftNode::term).max().unwrap_or(0)
     }
 
     fn message_count(&self, msg_type: &str) -> usize {
@@ -696,7 +696,7 @@ fn stale_messages_no_persistence() {
         from: NodeId(1),
         to: NodeId(0),
         term: 2, // Old term
-        payload: Payload::VoteRequest(basisdb_raft::raft::VoteRequest {
+        payload: Payload::VoteRequest(dedalus_raft::raft::VoteRequest {
             last_log_index: 0,
             last_log_term: 0,
             transfer: false,

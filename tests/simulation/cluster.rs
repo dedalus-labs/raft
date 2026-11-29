@@ -8,8 +8,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use basisdb_raft::NodeId;
-use basisdb_raft::raft::{
+use dedalus_raft::NodeId;
+use dedalus_raft::raft::{
     Effects, InstallSnapshotRequest, Message, Payload, RaftNode, ReadOnly, SnapshotOutcome,
 };
 use hegel::TestCase;

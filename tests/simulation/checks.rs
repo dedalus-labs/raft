@@ -4,7 +4,7 @@
 //===----------------------------------------------------------------------===//
 //! The safety properties the simulation checks after every step.
 
-use basisdb_raft::raft::{RaftNode, ReadOnly};
+use dedalus_raft::raft::{RaftNode, ReadOnly};
 
 use super::{Cluster, Committed, NODES, node_id};
 

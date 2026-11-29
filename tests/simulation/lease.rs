@@ -7,8 +7,8 @@
 use hegel::TestCase;
 use hegel::generators as gs;
 
-use basisdb_raft::NodeId;
-use basisdb_raft::raft::{Message, Payload, RaftNode};
+use dedalus_raft::NodeId;
+use dedalus_raft::raft::{Message, Payload, RaftNode};
 
 use super::{Cluster, NODES, config, node_id};
 

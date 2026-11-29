@@ -40,36 +40,67 @@
 //!
 //! # Usage
 //!
-//! ```ignore
-//! // Default config uses dissertation-recommended values:
-//! // - Election timeout: 150-300ms
-//! // - Heartbeat interval: 75ms
-//! // - PreVote: enabled (§9.6)
-//! let config = Config::new(NodeId(0));
-//! let mut node = RaftNode::new(config, &[NodeId(0), NodeId(1), NodeId(2)]);
+//! The caller owns all I/O. This drives three nodes over an in-memory network: elect a
+//! leader, replicate one command, and apply it on every node.
 //!
-//! // 1 tick = 1ms (matches default config assumptions)
-//! const TICK_MS: u64 = 1;
+//! ```
+//! use dedalus_raft::raft::{Config, Effects, EntryPayload, Message};
+//! use dedalus_raft::{Command, NodeId, RaftNode};
 //!
-//! loop {
-//!     // Sleep until next deadline (efficient, no spinning)
-//!     let ticks = node.ticks_until_deadline();
-//!     sleep(Duration::from_millis(ticks * TICK_MS));
-//!
-//!     // Process tick
-//!     let effects = node.tick();
-//!     handle_effects(effects);
-//!
-//!     // Process received messages
-//!     for msg in network.recv() {
-//!         let effects = node.step(msg);
-//!         handle_effects(effects);
+//! /// Persist, then send: a vote or an ack must never leave before its write (§3.8).
+//! /// A leader may send first and report the write afterwards (§10.2.1).
+//! fn handle(node: &mut RaftNode, mut effects: Effects, network: &mut Vec<Message>) {
+//!     if effects.persist && node.is_leader() {
+//!         network.append(&mut effects.messages);
+//!         let written = node.persistent().log.last_index();
+//!         effects = node.disk_write_complete(written);
 //!     }
+//!     network.append(&mut effects.messages);
+//! }
 //!
-//!     // Apply committed entries
-//!     for entry in node.committed() {
-//!         state_machine.apply(entry);
+//! fn round(nodes: &mut [RaftNode], network: &mut Vec<Message>) {
+//!     for node in nodes.iter_mut() {
+//!         let effects = node.tick();
+//!         handle(node, effects, network);
 //!     }
+//!     for message in std::mem::take(network) {
+//!         let node = nodes.iter_mut().find(|node| node.id() == message.to).unwrap();
+//!         let effects = node.step(message);
+//!         handle(node, effects, network);
+//!     }
+//! }
+//!
+//! let ids = [NodeId(1), NodeId(2), NodeId(3)];
+//! let mut nodes: Vec<RaftNode> =
+//!     ids.iter().map(|&id| RaftNode::new(Config::new(id), &ids)).collect();
+//! let mut network = Vec::new();
+//!
+//! // One tick is one millisecond; an election starts within 150-300 ticks (§9.4).
+//! while !nodes.iter().any(RaftNode::is_leader) {
+//!     round(&mut nodes, &mut network);
+//! }
+//! let leader = nodes.iter().position(RaftNode::is_leader).unwrap();
+//! let (index, effects) = nodes[leader].propose(Command(b"x=1".to_vec())).unwrap();
+//! handle(&mut nodes[leader], effects, &mut network);
+//!
+//! // Followers learn the commit index from the leader's next append or heartbeat.
+//! while nodes.iter().any(|node| node.commit_index() < index) {
+//!     round(&mut nodes, &mut network);
+//! }
+//!
+//! // Apply the committed suffix in log order, then record how far this node applied.
+//! for node in &mut nodes {
+//!     let committed = node.persistent().log.slice(node.last_applied() + 1, node.commit_index());
+//!     let commands: Vec<&[u8]> = committed
+//!         .iter()
+//!         .filter_map(|entry| match &entry.payload {
+//!             EntryPayload::Command(command) => Some(command.0.as_slice()),
+//!             _ => None,
+//!         })
+//!         .collect();
+//!     assert_eq!(commands, [b"x=1"]);
+//!     let applied = node.commit_index();
+//!     node.advance(applied);
 //! }
 //! ```
 

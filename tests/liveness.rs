@@ -11,10 +11,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use basisdb_raft::raft::{
+use dedalus_raft::raft::{
     Config, Effects, InstallSnapshotRequest, Message, Payload, RaftNode, SnapshotOutcome,
 };
-use basisdb_raft::{Command, NodeId};
+use dedalus_raft::{Command, NodeId};
 
 const ELECTION_TIMEOUT: (u64, u64) = (10, 20);
 /// Messages delivered per round before the rest wait for the next round.

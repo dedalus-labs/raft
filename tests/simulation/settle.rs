@@ -12,8 +12,8 @@
 //! liveness: once a quorum is live and the network delivers, every live voter
 //! catches up to what the leader committed.
 
-use basisdb_raft::raft::RaftNode;
-use basisdb_raft::{LogIndex, NodeId, Term};
+use dedalus_raft::raft::RaftNode;
+use dedalus_raft::{LogIndex, NodeId, Term};
 
 use super::{Cluster, config, node_id};
 
