@@ -1,0 +1,33 @@
+raft
+----
+
+Raft consensus you drive yourself. Rust. Pre-release.
+
+The state machine has no threads, sockets, disks or clocks inside. You
+feed it ticks and messages. It tells you what to persist, what to send
+and what has committed. Same inputs, same outputs.
+
+It started from Diego Ongaro's dissertation, Consensus: Bridging Theory
+and Practice, and grows from there. DISSERTATION_CHECKLIST.md maps each
+rule to the code.
+
+Includes leader election with PreVote and check-quorum, pipelined and
+batched replication, single-server and joint membership changes,
+learners, snapshots, leadership transfer, and read-index and lease reads.
+
+Use
+---
+Requires Rust 1.100+.
+
+    [dependencies]
+    dedalus-raft = { git = "https://github.com/dedalus-labs/raft" }
+
+The crate docs drive a three-node cluster in memory, end to end.
+
+    cargo test --locked
+    cargo doc --open
+
+Notes
+-----
+Built for BasisDB: https://github.com/dedalus-labs/basisdb
+MIT license. See LICENSE.

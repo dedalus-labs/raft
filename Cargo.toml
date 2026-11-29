@@ -7,7 +7,7 @@ license = "MIT"
 authors = ["Dedalus Labs <oss@dedaluslabs.ai>"]
 description = "Raft consensus you drive yourself: no threads, sockets or clocks inside, inspired by Ongaro's dissertation"
 repository = "https://github.com/dedalus-labs/raft"
-readme = "README.md"
+readme = "README"
 keywords = ["raft", "consensus", "distributed-systems", "replication", "sans-io"]
 categories = ["algorithms", "concurrency"]
 
