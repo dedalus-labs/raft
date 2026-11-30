@@ -1,67 +1,67 @@
-/* Hollywood docs theme - rose velvet, red carpet, and champagne flashbulbs */
+/* dedalus-raft docs theme - river blue, mossy banks and sand */
 
 :root {
-  --hollywood-velvet: #3a111b;
-  --hollywood-velvet-soft: #4a1724;
-  --hollywood-burgundy: #8f3344;
-  --hollywood-rose: #b84759;
-  --hollywood-rose-hover: #9d3145;
-  --hollywood-rose-muted: rgba(184, 71, 89, 0.1);
-  --hollywood-champagne: #e9c56f;
-  --hollywood-flash: #fff2bd;
-  --hollywood-champagne-soft: rgba(233, 197, 111, 0.16);
-  --hollywood-ivory: #fffaf4;
-  --hollywood-paper: #fff8f8;
-  --hollywood-ink: #2b171d;
-  --hollywood-text: #34272b;
-  --hollywood-muted: #7b666d;
-  --hollywood-code: #f8f0f2;
-  --hollywood-border: #eadce0;
-  --hollywood-tuxedo: #2d2226;
+  --raft-river: #0b3d52;
+  --raft-river-soft: #0f4f69;
+  --raft-bank: #6e5b3a;
+  --raft-current: #00add8;
+  --raft-current-hover: #0089ad;
+  --raft-current-muted: rgba(0, 173, 216, 0.1);
+  --raft-sand: #c9b48a;
+  --raft-foam: #eef6e8;
+  --raft-sand-soft: rgba(201, 180, 138, 0.16);
+  --raft-shore: #fbf8f1;
+  --raft-paper: #f7f3ea;
+  --raft-ink: #1f2a2e;
+  --raft-text: #2b2a24;
+  --raft-muted: #6f675a;
+  --raft-code: #f1ece1;
+  --raft-border: #e2d9c6;
+  --raft-stone: #26302c;
 }
 
 [data-md-color-scheme="default"] {
-  --md-primary-fg-color: var(--hollywood-velvet);
-  --md-primary-bg-color: var(--hollywood-ivory);
-  --md-accent-fg-color: var(--hollywood-rose);
-  --md-accent-bg-color: var(--hollywood-rose-muted);
-  --md-default-fg-color: var(--hollywood-text);
-  --md-default-fg-color--light: #49373d;
-  --md-default-fg-color--lighter: var(--hollywood-muted);
-  --md-default-bg-color: #fffdfb;
-  --md-typeset-a-color: var(--hollywood-burgundy);
-  --md-code-bg-color: var(--hollywood-code);
-  --md-code-fg-color: var(--hollywood-ink);
-  --md-admonition-bg-color: var(--hollywood-paper);
+  --md-primary-fg-color: var(--raft-river);
+  --md-primary-bg-color: var(--raft-shore);
+  --md-accent-fg-color: var(--raft-current);
+  --md-accent-bg-color: var(--raft-current-muted);
+  --md-default-fg-color: var(--raft-text);
+  --md-default-fg-color--light: #3f3a30;
+  --md-default-fg-color--lighter: var(--raft-muted);
+  --md-default-bg-color: #fdfbf6;
+  --md-typeset-a-color: var(--raft-bank);
+  --md-code-bg-color: var(--raft-code);
+  --md-code-fg-color: var(--raft-ink);
+  --md-admonition-bg-color: var(--raft-paper);
 }
 
 [data-md-color-scheme="slate"] {
-  --md-primary-fg-color: var(--hollywood-velvet);
-  --md-primary-bg-color: var(--hollywood-ivory);
-  --md-accent-fg-color: var(--hollywood-champagne);
-  --md-accent-bg-color: var(--hollywood-champagne-soft);
-  --md-default-fg-color: #fffaf1;
-  --md-default-fg-color--light: #ead7dc;
-  --md-default-fg-color--lighter: #c8aeb6;
-  --md-default-bg-color: #150508;
-  --md-typeset-a-color: var(--hollywood-champagne);
-  --md-code-bg-color: #24070d;
-  --md-code-fg-color: #fffaf1;
-  --md-footer-bg-color: #24070d;
-  --md-footer-bg-color--dark: #150508;
+  --md-primary-fg-color: var(--raft-river);
+  --md-primary-bg-color: var(--raft-shore);
+  --md-accent-fg-color: var(--raft-sand);
+  --md-accent-bg-color: var(--raft-sand-soft);
+  --md-default-fg-color: #f4f7f2;
+  --md-default-fg-color--light: #dfe6e1;
+  --md-default-fg-color--lighter: #a9b5ae;
+  --md-default-bg-color: #0b161b;
+  --md-typeset-a-color: var(--raft-sand);
+  --md-code-bg-color: #11232b;
+  --md-code-fg-color: #f4f7f2;
+  --md-footer-bg-color: #11232b;
+  --md-footer-bg-color--dark: #0b161b;
 }
 
 .md-header {
-  background: linear-gradient(90deg, var(--hollywood-velvet), var(--hollywood-velvet-soft));
-  border-bottom: 1px solid rgba(233, 197, 111, 0.45);
-  box-shadow: 0 1px 10px rgba(58, 17, 27, 0.16);
+  background: linear-gradient(90deg, var(--raft-river), var(--raft-river-soft));
+  border-bottom: 1px solid rgba(201, 180, 138, 0.45);
+  box-shadow: 0 1px 10px rgba(11, 61, 82, 0.16);
   position: relative;
 }
 
 .md-header::after {
   background-image:
-    radial-gradient(circle, rgba(255, 242, 189, 0.75) 0 35%, transparent 40%),
-    linear-gradient(90deg, rgba(143, 51, 68, 0.68), rgba(184, 71, 89, 0.72), rgba(143, 51, 68, 0.68));
+    radial-gradient(circle, rgba(238, 246, 232, 0.75) 0 35%, transparent 40%),
+    linear-gradient(90deg, rgba(110, 91, 58, 0.68), rgba(0, 173, 216, 0.72), rgba(110, 91, 58, 0.68));
   background-position: 0 0, 0 0;
   background-size: 32px 4px, 100% 100%;
   bottom: -4px;
@@ -75,49 +75,49 @@
 .md-header,
 .md-header a,
 .md-header__button {
-  color: var(--hollywood-ivory);
+  color: var(--raft-shore);
 }
 
 .md-search__input {
-  background-color: rgba(255, 250, 244, 0.17);
-  border: 1px solid rgba(255, 250, 244, 0.08);
+  background-color: rgba(251, 248, 241, 0.17);
+  border: 1px solid rgba(251, 248, 241, 0.08);
 }
 
 .md-search__input::placeholder {
-  color: rgba(255, 250, 241, 0.65);
+  color: rgba(244, 247, 242, 0.65);
 }
 
 .md-header .md-logo img,
 .md-header .md-logo svg {
-  filter: drop-shadow(0 0 5px rgba(233, 197, 111, 0.34));
+  filter: drop-shadow(0 0 5px rgba(201, 180, 138, 0.34));
 }
 
 .md-tabs {
-  background-color: var(--hollywood-paper);
-  border-bottom: 1px solid var(--hollywood-border);
+  background-color: var(--raft-paper);
+  border-bottom: 1px solid var(--raft-border);
 }
 
 [data-md-color-scheme="slate"] .md-tabs {
-  background-color: var(--hollywood-velvet-soft);
-  border-bottom-color: rgba(246, 198, 91, 0.2);
+  background-color: var(--raft-river-soft);
+  border-bottom-color: rgba(201, 180, 138, 0.2);
 }
 
 .md-nav__title,
 .md-nav__link--active,
 .md-nav__link:hover {
-  color: var(--hollywood-rose);
+  color: var(--raft-current);
 }
 
 [data-md-color-scheme="slate"] .md-nav__title,
 [data-md-color-scheme="slate"] .md-nav__link--active,
 [data-md-color-scheme="slate"] .md-nav__link:hover {
-  color: var(--hollywood-champagne);
+  color: var(--raft-sand);
 }
 
 .md-typeset code {
-  background-color: var(--hollywood-rose-muted);
+  background-color: var(--raft-current-muted);
   border-radius: 4px;
-  color: var(--hollywood-burgundy);
+  color: var(--raft-bank);
   padding: 0.1em 0.35em;
 }
 
@@ -147,53 +147,53 @@
 }
 
 .md-typeset table:not([class]) th {
-  background-color: var(--hollywood-velvet-soft);
-  border-bottom: 1px solid rgba(233, 197, 111, 0.58);
-  color: var(--hollywood-ivory);
+  background-color: var(--raft-river-soft);
+  border-bottom: 1px solid rgba(201, 180, 138, 0.58);
+  color: var(--raft-shore);
 }
 
 [data-md-color-scheme="slate"] .md-typeset code {
-  background-color: rgba(246, 198, 91, 0.12);
-  color: var(--hollywood-champagne);
+  background-color: rgba(201, 180, 138, 0.12);
+  color: var(--raft-sand);
 }
 
 .md-button--primary {
-  background-color: var(--hollywood-rose);
-  border-color: var(--hollywood-rose);
+  background-color: var(--raft-current);
+  border-color: var(--raft-current);
   color: white;
 }
 
 .md-button--primary:hover {
-  background-color: var(--hollywood-rose-hover);
-  border-color: var(--hollywood-rose-hover);
+  background-color: var(--raft-current-hover);
+  border-color: var(--raft-current-hover);
 }
 
 .md-typeset h1 {
-  color: var(--hollywood-velvet);
+  color: var(--raft-river);
   font-weight: 650;
 }
 
 .md-typeset h2 {
-  border-bottom: 2px solid var(--hollywood-rose-muted);
+  border-bottom: 2px solid var(--raft-current-muted);
   padding-bottom: 0.3em;
 }
 
 [data-md-color-scheme="slate"] .md-typeset h1 {
-  color: var(--hollywood-ivory);
+  color: var(--raft-shore);
 }
 
 [data-md-color-scheme="slate"] .md-typeset h2 {
-  border-bottom-color: rgba(246, 198, 91, 0.24);
+  border-bottom-color: rgba(201, 180, 138, 0.24);
 }
 
 ::selection {
-  background-color: var(--hollywood-champagne-soft);
-  color: var(--hollywood-ink);
+  background-color: var(--raft-sand-soft);
+  color: var(--raft-ink);
 }
 
 [data-md-color-scheme="slate"] ::selection {
-  background-color: rgba(246, 198, 91, 0.3);
-  color: var(--hollywood-ivory);
+  background-color: rgba(201, 180, 138, 0.3);
+  color: var(--raft-shore);
 }
 
 ::-webkit-scrollbar {
@@ -202,31 +202,31 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--hollywood-paper);
+  background: var(--raft-paper);
 }
 
 ::-webkit-scrollbar-thumb {
-  background-color: #d8c0c7;
+  background-color: #c7cfc9;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: var(--hollywood-rose);
+  background-color: var(--raft-current);
 }
 
 .md-typeset .admonition.tip,
 .md-typeset details.tip {
-  border-color: var(--hollywood-champagne);
+  border-color: var(--raft-sand);
 }
 
 .md-typeset .tip > .admonition-title,
 .md-typeset .tip > summary {
-  background-color: var(--hollywood-champagne-soft);
+  background-color: var(--raft-sand-soft);
 }
 
 .md-typeset .tip > .admonition-title::before,
 .md-typeset .tip > summary::before {
-  background-color: var(--hollywood-champagne);
+  background-color: var(--raft-sand);
 }
 
 /* Copy page button - keep the llms.txt helper inside the content column. */
@@ -244,10 +244,10 @@
 #llms-copy-button button {
   align-items: center;
   background: var(--md-default-bg-color) !important;
-  border: 1px solid var(--hollywood-border) !important;
+  border: 1px solid var(--raft-border) !important;
   border-radius: 8px !important;
   box-shadow: none !important;
-  color: var(--hollywood-muted) !important;
+  color: var(--raft-muted) !important;
   display: flex;
   font-size: 14px !important;
   font-weight: 400 !important;
@@ -265,9 +265,9 @@
 }
 
 #llms-copy-button button:hover {
-  background: var(--hollywood-paper) !important;
-  border-color: var(--hollywood-rose) !important;
-  color: var(--hollywood-burgundy) !important;
+  background: var(--raft-paper) !important;
+  border-color: var(--raft-current) !important;
+  color: var(--raft-bank) !important;
 }
 
 #llms-copy-button button:hover::before {
@@ -275,9 +275,9 @@
 }
 
 [data-md-color-scheme="slate"] #llms-copy-button button {
-  background: var(--hollywood-velvet) !important;
-  border-color: rgba(233, 197, 111, 0.24) !important;
-  color: var(--hollywood-ivory) !important;
+  background: var(--raft-river) !important;
+  border-color: rgba(201, 180, 138, 0.24) !important;
+  color: var(--raft-shore) !important;
 }
 
 [data-md-color-scheme="slate"] #llms-copy-button button::before {
@@ -285,9 +285,9 @@
 }
 
 [data-md-color-scheme="slate"] #llms-copy-button button:hover {
-  background: var(--hollywood-velvet-soft) !important;
-  border-color: var(--hollywood-champagne) !important;
-  color: var(--hollywood-champagne) !important;
+  background: var(--raft-river-soft) !important;
+  border-color: var(--raft-sand) !important;
+  color: var(--raft-sand) !important;
 }
 
 [data-md-color-scheme="slate"] #llms-copy-button button:hover::before {
@@ -325,11 +325,11 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .md-header::after {
-    animation: hollywood-flashbulbs 4s linear infinite;
+    animation: raft-current 12s linear infinite;
   }
 }
 
-@keyframes hollywood-flashbulbs {
+@keyframes raft-current {
   0%,
   100% {
     background-position: 0 0, 0 0;

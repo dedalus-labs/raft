@@ -11,16 +11,25 @@ partitions and crashes, and checks the safety properties after every step.
 cargo test --test simulation
 ```
 
-Search longer by raising the case count:
+To search longer, raise the case count first:
 
 ```sh
-HEGEL_TEST_CASES=5000 cargo test --test simulation
+export HEGEL_TEST_CASES=5000
 ```
 
-See how many terms, elections and commits each case reached:
+```sh
+cargo test --test simulation
+```
+
+To see how many terms, elections and commits each case reached, turn on
+statistics:
 
 ```sh
-HEGEL_STATISTICS=1 cargo test --test simulation -- --nocapture
+export HEGEL_STATISTICS=1
+```
+
+```sh
+cargo test --test simulation -- --nocapture
 ```
 
 The property suite feeds a single node arbitrary events:

@@ -1,5 +1,8 @@
 ---
-description: Each rule of the dissertation, mapped to the code and its test.
+description: Each rule from the dissertation and the code that implements it.
 ---
 
---8<-- "DISSERTATION_CHECKLIST.md"
+# Dissertation map
+
+Every rule the library implements, chapter by chapter, with the function
+that implements it. Open a chapter to see its rules.

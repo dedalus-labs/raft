@@ -1,9 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-labelledby="title desc">
   <title id="title">dedalus-raft</title>
-  <desc id="desc">Three replicas joined in a triangle, one marked as leader.</desc>
-  <rect width="100" height="100" rx="14" fill="#24070d"/>
-  <path d="M50 24L24 70h52z" fill="none" stroke="#fffaf1" stroke-width="5" stroke-linejoin="round"/>
-  <circle cx="50" cy="24" r="11" fill="#c72949"/>
-  <circle cx="24" cy="70" r="9" fill="#fffaf1"/>
-  <circle cx="76" cy="70" r="9" fill="#fffaf1"/>
+  <desc id="desc">Three lifebuoys roped together on a river: a quorum that floats.</desc>
+  <rect width="100" height="100" rx="18" fill="#0b3d52"/>
+  <path d="M10 86c8-4 14-4 22 0s14 4 22 0 14-4 22 0 10 3 14 1" fill="none" stroke="#00add8" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+  <path d="M50 30L28 64H72Z" fill="none" stroke="#c9b48a" stroke-width="2.5" stroke-dasharray="4 3" stroke-linejoin="round"/>
+  <g fill="#0b3d52">
+    <circle cx="50" cy="30" r="9"/>
+    <circle cx="28" cy="64" r="9"/>
+    <circle cx="72" cy="64" r="9"/>
+  </g>
+  <g stroke-width="7" fill="none">
+    <circle cx="50" cy="30" r="12" stroke="#f4f7f2"/>
+    <circle cx="50" cy="30" r="12" stroke="#e8743b" stroke-dasharray="9.42 9.42" stroke-dashoffset="4.71"/>
+    <circle cx="28" cy="64" r="12" stroke="#f4f7f2"/>
+    <circle cx="28" cy="64" r="12" stroke="#e8743b" stroke-dasharray="9.42 9.42" stroke-dashoffset="4.71"/>
+    <circle cx="72" cy="64" r="12" stroke="#f4f7f2"/>
+    <circle cx="72" cy="64" r="12" stroke="#e8743b" stroke-dasharray="9.42 9.42" stroke-dashoffset="4.71"/>
+  </g>
 </svg>

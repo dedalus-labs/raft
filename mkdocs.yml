@@ -10,6 +10,11 @@ site_author: Dedalus Labs
 
 exclude_docs: |
   requirements.txt
+  roadmap
+  hooks/
+
+hooks:
+  - docs/hooks/dissertation.py
 
 theme:
   name: material
@@ -78,9 +83,9 @@ plugins:
         right: "20px"
         z_index: "2000"
       copy_button_style:
-        background: "#fffdfb"
-        color: "#7b666d"
-        border: "1px solid #eadce0"
+        background: "#fdfbf6"
+        color: "#6f675a"
+        border: "1px solid #e2d9c6"
         padding: "8px 16px"
         border_radius: "8px"
         font_size: "13px"
