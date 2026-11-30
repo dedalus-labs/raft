@@ -38,6 +38,13 @@ function checkout(fetchDepth = 1): GitHubWorkflowStep {
   return {uses: checkoutV7, with: {'persist-credentials': false, 'fetch-depth': fetchDepth}};
 }
 
+const cindClientId = 'Iv23liigdxfN3O2wW4Of';
+
+// BasisDB builds with this checkout in place of the revision it pins.
+const patchRaft = 'patch."https://github.com/dedalus-labs/raft".dedalus-raft.path="../raft"';
+
+const released = eq(stepOutput('release-please', 'release_created'), 'true');
+
 export default workflow({
   name: 'CI',
   on: {
@@ -62,6 +69,28 @@ export default workflow({
         {name: 'Dependencies', run: cargo('deny', 'check')},
         {name: 'Spelling', uses: typosV1, with: {config: 'typos.toml'}},
         {name: 'License headers', run: run('ci/check-headers.sh')},
+      ],
+    }),
+    // BasisDB's node suite runs real clusters over real transport against this
+    // revision, so a change that breaks the database shows up on its own pull request.
+    basisdb: job({
+      name: 'BasisDB',
+      'runs-on': ubuntu,
+      steps: [
+        {uses: checkoutV7, with: {path: 'raft', 'persist-credentials': false}},
+        {
+          uses: checkoutV7,
+          with: {repository: 'dedalus-labs/basisdb', path: 'basisdb', 'persist-credentials': false},
+        },
+        {run: run('sudo', 'apt-get', 'update', '-qq')},
+        {run: run('sudo', 'apt-get', 'install', '--yes', '-qq', 'protobuf-compiler')},
+        {run: run('rustup', 'toolchain', 'install'), 'working-directory': 'basisdb'},
+        {uses: rustCacheV2, with: {workspaces: 'basisdb'}},
+        {
+          name: 'Node suite against this revision',
+          run: cargo('test', '-p', 'basisdb-node', '--config', patchRaft),
+          'working-directory': 'basisdb',
+        },
       ],
     }),
     meta: job({
@@ -97,7 +126,7 @@ export default workflow({
           id: 'cind-token',
           uses: createAppTokenV3,
           with: {
-            'client-id': 'Iv23liigdxfN3O2wW4Of',
+            'client-id': cindClientId,
             'private-key': secret('CIND_BOT_APP_PRIVATE_KEY'),
             'permission-contents': 'write',
             'permission-issues': 'write',
@@ -109,6 +138,43 @@ export default workflow({
           id: 'release-please',
           uses: releasePleaseV4,
           with: {token: stepOutput('cind-token', 'token')},
+        },
+        // A release opens a pull request on BasisDB that pins it, so the release
+        // meets BasisDB's CI, Jepsen and Antithesis before BasisDB uses it.
+        {
+          id: 'basisdb-token',
+          if: released,
+          uses: createAppTokenV3,
+          with: {
+            'client-id': cindClientId,
+            'private-key': secret('CIND_BOT_APP_PRIVATE_KEY'),
+            owner: 'dedalus-labs',
+            repositories: 'basisdb',
+            'permission-contents': 'write',
+            'permission-pull-requests': 'write',
+          },
+        },
+        {if: released, uses: checkoutV7, with: {path: 'raft', 'persist-credentials': false}},
+        {
+          if: released,
+          uses: checkoutV7,
+          with: {
+            repository: 'dedalus-labs/basisdb',
+            path: 'basisdb',
+            token: stepOutput('basisdb-token', 'token'),
+          },
+        },
+        {if: released, run: run('rustup', 'toolchain', 'install'), 'working-directory': 'basisdb'},
+        {
+          name: 'Pin the release in BasisDB',
+          if: released,
+          run: run('../raft/ci/pin-basisdb.sh'),
+          'working-directory': 'basisdb',
+          env: {
+            RELEASE_TAG: stepOutput('release-please', 'tag_name'),
+            RELEASE_SHA: stepOutput('release-please', 'sha'),
+            GH_TOKEN: stepOutput('basisdb-token', 'token'),
+          },
         },
       ],
     }),

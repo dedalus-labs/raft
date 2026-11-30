@@ -45,6 +45,33 @@ jobs:
       - name: License headers
         run: ci/check-headers.sh
         shell: bash
+  basisdb:
+    name: BasisDB
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: raft
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: dedalus-labs/basisdb
+          path: basisdb
+          persist-credentials: false
+      - run: sudo apt-get update -qq
+        shell: bash
+      - run: sudo apt-get install --yes -qq protobuf-compiler
+        shell: bash
+      - run: rustup toolchain install
+        working-directory: basisdb
+        shell: bash
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: basisdb
+      - name: Node suite against this revision
+        run: cargo test -p basisdb-node --config 'patch."https://github.com/dedalus-labs/raft".dedalus-raft.path="../raft"'
+        working-directory: basisdb
+        shell: bash
   meta:
     name: Workflows and commits
     runs-on: ubuntu-24.04
@@ -90,3 +117,37 @@ jobs:
         uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071
         with:
           token: ${{ steps.cind-token.outputs.token }}
+      - id: basisdb-token
+        if: ${{ steps.release-please.outputs.release_created == 'true' }}
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          client-id: Iv23liigdxfN3O2wW4Of
+          private-key: ${{ secrets.CIND_BOT_APP_PRIVATE_KEY }}
+          owner: dedalus-labs
+          repositories: basisdb
+          permission-contents: write
+          permission-pull-requests: write
+      - if: ${{ steps.release-please.outputs.release_created == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: raft
+          persist-credentials: false
+      - if: ${{ steps.release-please.outputs.release_created == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: dedalus-labs/basisdb
+          path: basisdb
+          token: ${{ steps.basisdb-token.outputs.token }}
+      - if: ${{ steps.release-please.outputs.release_created == 'true' }}
+        run: rustup toolchain install
+        working-directory: basisdb
+        shell: bash
+      - name: Pin the release in BasisDB
+        if: ${{ steps.release-please.outputs.release_created == 'true' }}
+        run: ../raft/ci/pin-basisdb.sh
+        working-directory: basisdb
+        env:
+          RELEASE_TAG: ${{ steps.release-please.outputs.tag_name }}
+          RELEASE_SHA: ${{ steps.release-please.outputs.sha }}
+          GH_TOKEN: ${{ steps.basisdb-token.outputs.token }}
+        shell: bash
