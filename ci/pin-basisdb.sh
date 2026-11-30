@@ -5,28 +5,39 @@
 #===----------------------------------------------------------------------===#
 
 # Open a pull request on BasisDB that pins dedalus-raft at a release, so the
-# release meets BasisDB's full CI, Jepsen and Antithesis before it is used.
+# release meets BasisDB's CI, Jepsen and Antithesis before BasisDB uses it.
+# The release job runs it in a BasisDB checkout once the release is on
+# crates.io.
 #
-# Runs in a BasisDB checkout after the release is on crates.io. RELEASE_TAG
-# names the release, and GH_TOKEN may push to BasisDB and open pull requests.
+#   RELEASE_TAG  The release, such as v0.1.0-alpha.2. A tag crates.io does not
+#                have yet fails cargo update.
+#   GH_TOKEN     A token that may push to BasisDB and open pull requests.
 set -euo pipefail
 
-readonly version="${RELEASE_TAG#v}"
-readonly branch="deps/dedalus-raft-${version}"
+: "${RELEASE_TAG:?set RELEASE_TAG to the release tag}"
+: "${GH_TOKEN:?set GH_TOKEN to a token that may open BasisDB pull requests}"
 
-sed -i -E "s/^dedalus-raft = \"=[^\"]+\"/dedalus-raft = \"=${version}\"/" Cargo.toml
-if ! grep -qx "dedalus-raft = \"=${version}\"" Cargo.toml; then
-  echo "error: Cargo.toml has no dedalus-raft version to move" >&2
+# The crate version the tag names, and the branch its pull request comes from.
+readonly VERSION=${RELEASE_TAG#v}
+readonly BRANCH=deps/dedalus-raft-$VERSION
+# The manifest line that pins the release.
+readonly PIN="dedalus-raft = \"=$VERSION\""
+
+# Move the pin in the manifest, failing if there was none to move.
+sed -i -E "s/^dedalus-raft = \"=[^\"]+\"/$PIN/" Cargo.toml
+if ! grep -qxF "$PIN" Cargo.toml; then
+  printf 'error: Cargo.toml has no dedalus-raft version to move\n' >&2
   exit 1
 fi
 cargo update -p dedalus-raft
 
-git switch -c "$branch"
+# Commit as cind-bot, whose pull requests run CI as any contributor's do.
+git switch -c "$BRANCH"
 git add Cargo.toml Cargo.lock
 git -c user.name='cind-bot[bot]' \
   -c user.email='250904090+cind-bot[bot]@users.noreply.github.com' \
-  commit -m "build(deps): pin dedalus-raft at ${version}"
-git push origin "$branch"
-gh pr create --repo dedalus-labs/basisdb --base main --head "$branch" \
-  --title "build(deps): pin dedalus-raft at ${version}" \
-  --body "Pins [dedalus-raft ${version}](https://crates.io/crates/dedalus-raft/${version}). Merge after CI and an Antithesis run pass."
+  commit -m "build(deps): pin dedalus-raft at $VERSION"
+git push origin "$BRANCH"
+gh pr create --repo dedalus-labs/basisdb --base main --head "$BRANCH" \
+  --title "build(deps): pin dedalus-raft at $VERSION" \
+  --body "Pins [dedalus-raft $VERSION](https://crates.io/crates/dedalus-raft/$VERSION). Merge after CI and an Antithesis run pass."
