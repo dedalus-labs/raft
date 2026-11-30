@@ -23,6 +23,7 @@ const rustCacheV2 = 'Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e
 const installActionV2 = 'taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83';
 const typosV1 = 'crate-ci/typos@53821664afd79bb88fcdd22fdc2f49d8d3f6cac9';
 const createAppTokenV3 = 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1';
+const cratesIoAuthV1 = 'rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9';
 const releasePleaseV4 =
   'googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071';
 
@@ -40,8 +41,8 @@ function checkout(fetchDepth = 1): GitHubWorkflowStep {
 
 const cindClientId = 'Iv23liigdxfN3O2wW4Of';
 
-// BasisDB builds with this checkout in place of the revision it pins.
-const patchRaft = 'patch."https://github.com/dedalus-labs/raft".dedalus-raft.path="../raft"';
+// BasisDB builds with this checkout in place of the release it pins.
+const patchRaft = 'patch.crates-io.dedalus-raft.path="../raft"';
 
 const released = eq(stepOutput('release-please', 'release_created'), 'true');
 
@@ -93,6 +94,20 @@ export default workflow({
         },
       ],
     }),
+    // Every mutant of a changed line must fail a test, so a change brings the
+    // tests that prove it.
+    mutants: job({
+      name: 'Mutants',
+      if: "github.event_name == 'pull_request'",
+      'runs-on': ubuntu,
+      steps: [
+        checkout(0),
+        {run: run('rustup', 'toolchain', 'install')},
+        {uses: rustCacheV2},
+        {uses: installActionV2, with: {tool: 'cargo-mutants'}},
+        {name: 'Mutate changed lines', run: run('ci/mutants.sh', 'origin/main')},
+      ],
+    }),
     meta: job({
       name: 'Workflows and commits',
       'runs-on': ubuntu,
@@ -118,7 +133,8 @@ export default workflow({
       // The environment admits only main and holds the cind-bot key, so a fork or a
       // pull request can never mint a token from it.
       environment: 'release',
-      permissions: {contents: 'write', 'pull-requests': 'write'},
+      // id-token lets crates.io trust this workflow without a stored token.
+      permissions: {contents: 'write', 'pull-requests': 'write', 'id-token': 'write'},
       steps: [
         // A release PR opened with the workflow's own token starts no workflows, so
         // release-please acts as cind-bot and its release PRs run CI before they merge.
@@ -155,6 +171,15 @@ export default workflow({
           },
         },
         {if: released, uses: checkoutV7, with: {path: 'raft', 'persist-credentials': false}},
+        {if: released, run: run('rustup', 'toolchain', 'install'), 'working-directory': 'raft'},
+        {id: 'crates-io', if: released, uses: cratesIoAuthV1},
+        {
+          name: 'Publish to crates.io',
+          if: released,
+          run: cargo('publish', '--locked'),
+          'working-directory': 'raft',
+          env: {CARGO_REGISTRY_TOKEN: stepOutput('crates-io', 'token')},
+        },
         {
           if: released,
           uses: checkoutV7,
@@ -172,7 +197,6 @@ export default workflow({
           'working-directory': 'basisdb',
           env: {
             RELEASE_TAG: stepOutput('release-please', 'tag_name'),
-            RELEASE_SHA: stepOutput('release-please', 'sha'),
             GH_TOKEN: stepOutput('basisdb-token', 'token'),
           },
         },

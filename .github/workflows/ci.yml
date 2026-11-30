@@ -69,8 +69,26 @@ jobs:
         with:
           workspaces: basisdb
       - name: Node suite against this revision
-        run: cargo test -p basisdb-node --config 'patch."https://github.com/dedalus-labs/raft".dedalus-raft.path="../raft"'
+        run: cargo test -p basisdb-node --config 'patch.crates-io.dedalus-raft.path="../raft"'
         working-directory: basisdb
+        shell: bash
+  mutants:
+    name: Mutants
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup toolchain install
+        shell: bash
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83
+        with:
+          tool: cargo-mutants
+      - name: Mutate changed lines
+        run: ci/mutants.sh origin/main
         shell: bash
   meta:
     name: Workflows and commits
@@ -103,6 +121,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      id-token: write
     steps:
       - id: cind-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
@@ -133,6 +152,20 @@ jobs:
           path: raft
           persist-credentials: false
       - if: ${{ steps.release-please.outputs.release_created == 'true' }}
+        run: rustup toolchain install
+        working-directory: raft
+        shell: bash
+      - id: crates-io
+        if: ${{ steps.release-please.outputs.release_created == 'true' }}
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9
+      - name: Publish to crates.io
+        if: ${{ steps.release-please.outputs.release_created == 'true' }}
+        run: cargo publish --locked
+        working-directory: raft
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io.outputs.token }}
+        shell: bash
+      - if: ${{ steps.release-please.outputs.release_created == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: dedalus-labs/basisdb
@@ -148,6 +181,5 @@ jobs:
         working-directory: basisdb
         env:
           RELEASE_TAG: ${{ steps.release-please.outputs.tag_name }}
-          RELEASE_SHA: ${{ steps.release-please.outputs.sha }}
           GH_TOKEN: ${{ steps.basisdb-token.outputs.token }}
         shell: bash
