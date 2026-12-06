@@ -104,6 +104,32 @@ fn stateright_core_3node_bounded_safety() {
     }
 }
 
+/// Bounded BFS regression check for `Candidate::handle_tick` under `PreVote`:
+/// confirms neither `prevote_candidate_timeout_uses_prevote` nor
+/// `prevote_no_term_inflation` is violated.
+#[test]
+fn stateright_prevote_candidate_timeout_bounded() {
+    let checker = RaftModel::new(ModelCfg::prevote_check_quorum())
+        .checker()
+        .threads(num_threads())
+        .target_state_count(20_000)
+        .spawn_bfs()
+        .join();
+    for prop in [
+        "election_safety",
+        "prevote_candidate_timeout_uses_prevote",
+        "prevote_no_term_inflation",
+        "leader_denies_prevote",
+        "check_quorum_vote_guard",
+        "check_quorum_stepdown",
+    ] {
+        assert!(
+            checker.discovery(prop).is_none(),
+            "unexpected counterexample for `{prop}` in bounded prevote_check_quorum"
+        );
+    }
+}
+
 /// Fast bounded BFS check on randomized split-vote recovery config.
 #[test]
 fn stateright_split_vote_3node_bounded() {

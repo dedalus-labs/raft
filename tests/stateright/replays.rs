@@ -8,7 +8,9 @@
 
 use std::collections::BTreeMap;
 
-use dedalus_raft::raft::{Config, Effects, Message, RaftNode, ReadOnly};
+use dedalus_raft::raft::{
+    Config, Effects, Message, Payload, PreVoteRequest, RaftNode, ReadOnly, VoteRequest,
+};
 use dedalus_raft::{Command, NodeId};
 
 use super::node::{ConfigChangeKey, ModelMsg, NodeBox, RoleKey};
@@ -228,4 +230,116 @@ fn replay_lease_violation_under_unbounded_clock_drift() {
         assert!(nodes.get(&NodeId(1)).is_some_and(|n| n.read_index_ready(read)));
         assert!(read.index < term2_commit, "stale lease read missed Term 2 commit");
     }
+}
+
+/// Regression replay from Stateright (`prevote_candidate_timeout_uses_prevote`
+/// and `prevote_no_term_inflation`):
+///
+/// With `prevote = true`, a `Candidate` whose election times out while
+/// partitioned returns to `PreCandidate` instead of incrementing `current_term`
+/// without a pre-vote quorum (§9.6). With `prevote = false`, a `Candidate`
+/// timeout restarts a real election in the next term (§3.4).
+#[test]
+fn replay_candidate_timeout_uses_prevote_and_avoids_term_inflation() {
+    let voters = [NodeId(1), NodeId(2), NodeId(3)];
+    let cfg = |id: NodeId, prevote: bool| {
+        Config::new(id)
+            .with_election_timeout(2, 3)
+            .with_heartbeat_interval(1)
+            .with_prevote(prevote)
+            .with_check_quorum(true)
+    };
+
+    // Part A: `prevote = true` — partitioned Candidate returns to PreCandidate
+    // without incrementing term, and resumes a real election once reachable.
+    let mut n1 = RaftNode::new(cfg(NodeId(1), true), &voters);
+    let mut n2 = RaftNode::new(cfg(NodeId(2), true), &voters);
+
+    let mut pre_votes = Vec::new();
+    for _ in 0..2 {
+        pre_votes.extend(n1.tick().messages);
+    }
+    assert!(n1.is_precandidate());
+    assert_eq!(n1.term(), 0);
+
+    let mut vote_reqs = Vec::new();
+    let req_to_2 = pre_votes.into_iter().find(|m| m.to == NodeId(2));
+    assert!(req_to_2.is_some());
+    if let Some(req) = req_to_2 {
+        for resp in n2.step(req).messages {
+            vote_reqs.extend(n1.step(resp).messages);
+        }
+    }
+    assert!(n1.is_candidate());
+    assert_eq!(n1.term(), 1);
+
+    // Deliver n1's term-1 VoteRequest to n2 (so n2 advances to term 1, while
+    // n2's VoteResponse is lost to the partition).
+    let vr_to_2 = vote_reqs.into_iter().find(|m| m.to == NodeId(2));
+    assert!(vr_to_2.is_some());
+    if let Some(vr) = vr_to_2 {
+        n2.step(vr);
+    }
+    assert_eq!(n2.term(), 1);
+
+    // Partition Node 1: election timeout must transition back to PreCandidate
+    // at term 1 and emit PreVoteRequest (next_term = 2), never VoteRequest.
+    let mut timeout_msgs = Vec::new();
+    for _ in 0..2 {
+        timeout_msgs.extend(n1.tick().messages);
+    }
+    assert!(n1.is_precandidate(), "Candidate timeout must re-enter PreCandidate under PreVote");
+    assert_eq!(n1.term(), 1, "partitioned Candidate must not increment term without PreVote");
+    assert!(
+        timeout_msgs.iter().any(|m| {
+            m.term == 1
+                && matches!(m.payload, Payload::PreVoteRequest(PreVoteRequest { next_term: 2, .. }))
+        }),
+        "Candidate timeout under PreVote must broadcast PreVoteRequest for term 2"
+    );
+    assert!(
+        !timeout_msgs.iter().any(|m| matches!(m.payload, Payload::VoteRequest(_))),
+        "Candidate timeout under PreVote must not send VoteRequest directly"
+    );
+
+    // Further timeouts while still partitioned must keep term frozen at 1.
+    let mut latest_prevotes = Vec::new();
+    for _ in 0..4 {
+        latest_prevotes.extend(n1.tick().messages);
+    }
+    assert!(n1.is_precandidate());
+    assert_eq!(n1.term(), 1, "repeated timeouts while partitioned must not inflate term");
+
+    // Once Node 2 responds with a PreVote grant, Node 1 starts term 2.
+    let heal_req = latest_prevotes.into_iter().find(|m| m.to == NodeId(2));
+    assert!(heal_req.is_some());
+    if let Some(req) = heal_req {
+        for resp in n2.step(req).messages {
+            n1.step(resp);
+        }
+    }
+    assert!(n1.is_candidate());
+    assert_eq!(n1.term(), 2);
+
+    // Part B: `prevote = false` — Candidate timeout starts a new real election
+    // directly in term 2 (§3.4).
+    let mut no_prevote = RaftNode::new(cfg(NodeId(1), false), &voters);
+    for _ in 0..2 {
+        no_prevote.tick();
+    }
+    assert!(no_prevote.is_candidate());
+    assert_eq!(no_prevote.term(), 1);
+
+    let mut restart_msgs = Vec::new();
+    for _ in 0..2 {
+        restart_msgs.extend(no_prevote.tick().messages);
+    }
+    assert!(no_prevote.is_candidate(), "without PreVote, Candidate timeout stays Candidate");
+    assert_eq!(no_prevote.term(), 2, "without PreVote, Candidate timeout increments term");
+    assert!(
+        restart_msgs
+            .iter()
+            .any(|m| m.term == 2 && matches!(m.payload, Payload::VoteRequest(VoteRequest { .. }))),
+        "without PreVote, Candidate timeout broadcasts term-2 VoteRequest"
+    );
 }
