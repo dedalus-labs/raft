@@ -10,8 +10,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dedalus_raft::raft::{Config, ConfigChange, Effects, Message, RaftNode};
-use dedalus_raft::{Command, NodeId};
+use dedalus_raft::raft::{
+    AppendRequest, Config, ConfigChange, Effects, Message, Payload, RaftNode, VoteRequest,
+    VoteResponse,
+};
+use dedalus_raft::{Command, NodeId, ProposeError};
 
 const VOTERS: [NodeId; 3] = [NodeId(1), NodeId(2), NodeId(3)];
 const ELECTION_TIMEOUT: (u64, u64) = (10, 20);
@@ -152,4 +155,89 @@ fn removed_server_does_not_depose_the_leader() {
     assert!(cluster.nodes[&removed].term() > term, "{removed} campaigned in later terms");
     assert_eq!(cluster.leader(), Some(leader), "{leader} still leads");
     assert_eq!(cluster.nodes[&leader].term(), term, "{leader} kept term {term}");
+}
+
+/// Regression replay from Stateright (`follower_discards_leader_on_new_term`):
+///
+/// When a follower advances to a higher term on a non-leader message such as a
+/// `VoteResponse` or `VoteRequest`, it must discard the previous term's leader
+/// hint (§6.2). Higher-term leader RPCs still set the new term's leader.
+#[test]
+fn follower_discards_leader_hint_on_new_term() {
+    let cfg = Config::new(NodeId(3))
+        .with_election_timeout(2, 3)
+        .with_heartbeat_interval(1)
+        .with_prevote(false)
+        .with_check_quorum(true);
+    let mut follower = RaftNode::new(cfg, &VOTERS);
+
+    // 1. Learn Node 1 is leader in term 1.
+    follower.step(Message {
+        from: NodeId(1),
+        to: NodeId(3),
+        term: 1,
+        payload: Payload::AppendRequest(AppendRequest {
+            prev_log_index: 0,
+            prev_log_term: 0,
+            entries: vec![],
+            leader_commit: 0,
+        }),
+    });
+    assert!(follower.is_follower());
+    assert_eq!(follower.term(), 1);
+    assert_eq!(follower.leader(), Some(NodeId(1)));
+
+    // 2. Advance to term 2 via a non-leader message (VoteResponse): the stale
+    //    term-1 leader hint must be cleared.
+    let eff = follower.step(Message {
+        from: NodeId(2),
+        to: NodeId(3),
+        term: 2,
+        payload: Payload::VoteResponse(VoteResponse { granted: false }),
+    });
+    assert!(eff.persist);
+    assert!(follower.is_follower());
+    assert_eq!(follower.term(), 2);
+    assert_eq!(follower.leader(), None, "follower must clear stale leader hint on term advance");
+    assert_eq!(
+        follower.propose(Command(vec![1])).err(),
+        Some(ProposeError::NotLeader { leader_hint: None })
+    );
+
+    // 3. A higher-term leader RPC records the new leader for that term.
+    follower.step(Message {
+        from: NodeId(2),
+        to: NodeId(3),
+        term: 3,
+        payload: Payload::AppendRequest(AppendRequest {
+            prev_log_index: 0,
+            prev_log_term: 0,
+            entries: vec![],
+            leader_commit: 0,
+        }),
+    });
+    assert_eq!(follower.term(), 3);
+    assert_eq!(follower.leader(), Some(NodeId(2)));
+
+    // 4. Granting a higher-term transfer VoteRequest advances the term and
+    //    clears the previous term's leader hint.
+    let vote_eff = follower.step(Message {
+        from: NodeId(1),
+        to: NodeId(3),
+        term: 4,
+        payload: Payload::VoteRequest(VoteRequest {
+            last_log_index: 0,
+            last_log_term: 0,
+            transfer: true,
+        }),
+    });
+    assert!(
+        vote_eff
+            .messages
+            .iter()
+            .any(|m| matches!(m.payload, Payload::VoteResponse(VoteResponse { granted: true }))),
+        "follower granted its term-4 transfer vote to Node 1"
+    );
+    assert_eq!(follower.term(), 4);
+    assert_eq!(follower.leader(), None, "follower must clear leader hint on higher-term vote");
 }
