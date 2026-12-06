@@ -169,7 +169,12 @@ impl Candidate {
         // Figure 3.1, Candidates: if the election timeout elapses, start a new
         // election; §3.4: a split vote resolves on the next randomized timeout.
         if core.ticks >= self.election_deadline {
-            StepResult::to_candidate(Effects::none())
+            // §9.6: Pre-Vote asks a majority before incrementing the term again.
+            if core.config.prevote {
+                StepResult::to_precandidate(Effects::none())
+            } else {
+                StepResult::to_candidate(Effects::none())
+            }
         } else {
             StepResult::none()
         }
