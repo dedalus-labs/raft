@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dedalus_raft::raft::{
     AppendRequest, Config, Effects, Entry, EntryPayload, Message, Payload, PreVoteRequest,
-    PreVoteResponse, RaftNode, VoteResponse,
+    PreVoteResponse, RaftNode, VoteRequest, VoteResponse,
 };
 use dedalus_raft::{Command, NodeId};
 
@@ -439,4 +439,88 @@ fn follower_receiving_a_slow_snapshot_stays_a_follower() {
     }
     assert_eq!(cluster.transfers, vec![lagging], "the leader sent the follower one snapshot");
     assert!(cluster.nodes[&leader].is_leader(), "{leader} still leads");
+}
+
+/// Regression replay from Stateright (`prevote_request_does_not_update_term`):
+///
+/// Receiving a higher-term `PreVoteRequest` while in `PreCandidate` must not
+/// update `current_term`, persist to disk, or step down to `Follower`; like
+/// `Follower` and `Candidate`, `PreCandidate` answers the pre-vote request
+/// directly without mutating its own term (§9.6).
+#[test]
+fn precandidate_does_not_update_term_on_higher_term_prevote_request() {
+    let config = Config::new(NodeId(1))
+        .with_election_timeout(2, 3)
+        .with_heartbeat_interval(1)
+        .with_prevote(true)
+        .with_check_quorum(true);
+    let voters = [NodeId(1), NodeId(2), NodeId(3)];
+    let mut node = RaftNode::new(config, &voters);
+
+    // 1. Enter PreCandidate at term 0.
+    for _ in 0..2 {
+        node.tick();
+    }
+    assert!(node.is_precandidate());
+    assert_eq!(node.term(), 0);
+
+    // 2. Receive a higher-term PreVoteRequest from Node 2 (term 1, next_term 2).
+    let eff = node.step(Message {
+        from: NodeId(2),
+        to: NodeId(1),
+        term: 1,
+        payload: Payload::PreVoteRequest(PreVoteRequest {
+            next_term: 2,
+            last_log_index: 0,
+            last_log_term: 0,
+        }),
+    });
+
+    assert_eq!(node.term(), 0, "PreVoteRequest must not mutate PreCandidate's term");
+    assert!(!eff.persist, "PreVoteRequest must not trigger disk persistence");
+    assert!(node.is_precandidate(), "PreVoteRequest must not step PreCandidate down to Follower");
+    assert_eq!(eff.messages.len(), 1, "PreCandidate must reply to higher-term PreVoteRequest");
+    let resp = &eff.messages[0];
+    assert_eq!(resp.to, NodeId(2));
+    assert_eq!(resp.term, 1);
+    assert!(
+        matches!(
+            resp.payload,
+            Payload::PreVoteResponse(PreVoteResponse { term: 0, granted: true })
+        ),
+        "expected granted PreVoteResponse at term 0, got {:?}",
+        resp.payload
+    );
+}
+
+#[test]
+fn precandidate_denies_same_term_vote_request() {
+    let config = prevote_config(NodeId(0));
+    let mut node = RaftNode::new(config, THREE_VOTERS);
+
+    while node.is_follower() {
+        node.tick();
+    }
+    assert!(node.is_precandidate());
+    let term = node.term();
+
+    let effects = node.step(Message {
+        from: NodeId(1),
+        to: NodeId(0),
+        term,
+        payload: Payload::VoteRequest(VoteRequest {
+            last_log_index: 0,
+            last_log_term: 0,
+            transfer: false,
+        }),
+    });
+
+    assert!(node.is_precandidate());
+    assert_eq!(effects.messages.len(), 1);
+    assert_eq!(effects.messages[0].to, NodeId(1));
+    assert_eq!(effects.messages[0].term, term);
+    assert!(matches!(
+        effects.messages[0].payload,
+        Payload::VoteResponse(VoteResponse { granted: false })
+    ));
 }
