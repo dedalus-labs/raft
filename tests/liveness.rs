@@ -246,3 +246,54 @@ fn precandidate_answers_the_vote_request_it_steps_down_on() {
     cluster.deliver();
     assert!(cluster.nodes[&campaigner].is_leader(), "{campaigner} won with every live vote");
 }
+
+/// Regression replay from Stateright (`PreVote` liveness):
+///
+/// A pre-candidate at a higher term must accept a pre-vote grant from a
+/// lagging voter whose own term is still lower: the voter echoes the
+/// request's term in `Message.term` while reporting its own term in
+/// `PreVoteResponse.term`. Rejecting `resp.term < current_term` drops every
+/// grant from the lagging voter and deadlocks the pre-election.
+#[test]
+fn precandidate_wins_prevote_from_lagging_peer() {
+    let mut cluster = Cluster::new(3, |config| config);
+    let lagging = NodeId(3);
+
+    // Elect a term-1 leader on {1, 2} while node 3 is isolated at term 0.
+    cluster.isolate(lagging);
+    let leader = loop {
+        cluster.run(1);
+        if let Some(node) = cluster.nodes.values().find(|n| n.is_leader() && n.commit_index() > 0) {
+            break node.id();
+        }
+    };
+    assert_eq!(cluster.nodes[&leader].term(), 1);
+    assert_eq!(cluster.nodes[&lagging].term(), 0);
+
+    // The other term-1 voter goes down, the term-1 leader restarts from its
+    // persisted state (still at term 1 with the committed noop), and the
+    // partition to the lagging voter heals.
+    let down = ids(3).into_iter().find(|&id| id != leader && id != lagging).expect("three nodes");
+    cluster.nodes.remove(&down);
+    let persisted = cluster.nodes[&leader].persistent().clone();
+    cluster.nodes.insert(leader, RaftNode::restore(config(leader), persisted));
+    cluster.network.clear();
+    cluster.cut.clear();
+
+    // The restarted node campaigns while the lagging voter faithfully answers
+    // every RPC. Without checking the echoed message term, each pre-vote grant
+    // carries `resp.term = 0 < 1` and is dropped forever.
+    for _ in 0..ROUNDS {
+        cluster.tick(leader);
+        cluster.deliver();
+        if cluster.nodes[&leader].is_leader() {
+            break;
+        }
+    }
+    assert!(
+        cluster.nodes[&leader].is_leader(),
+        "{leader} deadlocked in PreCandidate instead of winning pre-vote from lagging {lagging}"
+    );
+    assert_eq!(cluster.nodes[&leader].term(), 2);
+    assert_eq!(cluster.nodes[&lagging].term(), 2);
+}
