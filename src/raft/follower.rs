@@ -99,14 +99,8 @@ impl Follower {
                 if msg.term > core.term() {
                     term_updated = core.maybe_update_term(msg.term);
                     self.reset_deadline(core);
-                    if matches!(
-                        msg.payload,
-                        Payload::AppendRequest(_)
-                            | Payload::ReadIndexRequest(_)
-                            | Payload::Heartbeat { .. }
-                    ) {
-                        self.leader = Some(msg.from);
-                    }
+                    // §6.2: discard the previous term's leader hint; leader RPCs below set it anew.
+                    self.leader = None;
                 }
 
                 // Figure 3.1, receivers step 1: reply false if term < currentTerm (§3.3).
