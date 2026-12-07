@@ -487,37 +487,37 @@ impl Leader {
         let max_possible = core.log().last_index();
         let received = core.config.commit_rule == CommitRule::Received;
         let own_durable = self.durable_index(core.id());
+        let committed = core.commit_index;
+        // Received acknowledgments never commit past an entry that must be durable.
+        self.durable_required = self.durable_required.split_off(&(committed + 1));
+        let durable_floor = self.durable_required.first().copied();
 
-        // An entry that commits durably lifts the floor on received ones, so
-        // search again until nothing more commits.
-        loop {
-            let committed = core.commit_index;
-            // Received acknowledgments never commit past an entry that must be durable.
-            self.durable_required = self.durable_required.split_off(&(committed + 1));
-            let durable_floor = self.durable_required.first().copied();
-            // Search from highest to lowest, stopping at first quorum
-            for candidate in (committed + 1..=max_possible).rev() {
-                // §3.6.2: commit only entries from the current term by counting
-                // replicas; earlier entries commit with them (Log Matching).
-                if core.log().term_at(candidate) != core.term() {
-                    continue; // Only commit entries from current term
-                }
-
-                // §10.2.1: the leader's own match index counts only what its disk holds.
-                let durable = config.has_quorum(|voter| self.durable_index(voter) >= candidate);
-                let received = received
-                    && durable_floor.is_none_or(|floor| candidate < floor)
-                    && own_durable >= candidate
-                    && config.has_quorum(|voter| self.match_index(voter) >= candidate);
-
-                if durable || received {
-                    core.commit_index = candidate;
-                    break;
-                }
+        // Search from highest to lowest, stopping at first quorum
+        for candidate in (core.commit_index + 1..=max_possible).rev() {
+            // §3.6.2: commit only entries from the current term by counting
+            // replicas; earlier entries commit with them (Log Matching).
+            if core.log().term_at(candidate) != core.term() {
+                continue; // Only commit entries from current term
             }
-            if core.commit_index == committed {
+
+            // §10.2.1: the leader's own match index counts only what its disk holds.
+            let durable = config.has_quorum(|voter| self.durable_index(voter) >= candidate);
+            let received = received
+                && durable_floor.is_none_or(|floor| candidate < floor)
+                && own_durable >= candidate
+                && config.has_quorum(|voter| self.match_index(voter) >= candidate);
+
+            if durable || received {
+                core.commit_index = candidate;
                 break;
             }
+        }
+        // An entry that commits durably lifts the floor on received ones, so
+        // search again until a pass commits nothing. Each pass after the first
+        // commits through an entry that had to be durable, which bounds the depth.
+        if core.commit_index != committed {
+            self.advance_commit_index(core);
+            return;
         }
         self.advance_durable_commit_index(core, &config);
     }
