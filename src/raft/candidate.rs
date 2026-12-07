@@ -262,6 +262,7 @@ impl Candidate {
             Payload::AppendRequest(_) => Payload::AppendResponse(AppendResponse {
                 success: false,
                 last_log_index: core.log().last_index(),
+                durable: true,
             }),
             Payload::Heartbeat { .. } => Payload::HeartbeatResponse,
             _ => return Effects::none(),

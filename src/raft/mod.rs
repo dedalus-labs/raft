@@ -115,7 +115,7 @@ mod precandidate;
 mod progress;
 
 pub use candidate::Candidate;
-pub use core::{Config, Core, Persistent, ReadOnly};
+pub use core::{CommitRule, Config, Core, Persistent, ReadOnly};
 pub use event::{
     AppendRequest, AppendResponse, Effects, Event, InstallSnapshotRequest, InstallSnapshotResponse,
     Message, Payload, PreVoteRequest, PreVoteResponse, ReadIndexRequest, ReadIndexResponse,
@@ -308,6 +308,19 @@ impl RaftNode {
         self.core.commit_index
     }
 
+    /// Highest committed index a quorum of voters holds on disk.
+    ///
+    /// Under `CommitRule::Durable` this is the commit index. Under
+    /// `CommitRule::Received` only a leader learns it, from its followers'
+    /// durable acknowledgments; another node reports what it last learned
+    /// while leading. Entries above it are committed but
+    /// could be lost if the leader's disk and enough followers' unwritten
+    /// entries were lost together.
+    #[inline]
+    pub fn durable_commit_index(&self) -> LogIndex {
+        self.core.finalized_index()
+    }
+
     /// Highest index the caller has acknowledged as applied.
     #[inline]
     pub fn last_applied(&self) -> LogIndex {
@@ -414,6 +427,22 @@ impl RaftNode {
         &mut self,
         commands: Vec<Command>,
     ) -> Result<(LogIndex, Effects), ProposeError> {
+        self.propose_commands(commands, false)
+    }
+
+    /// Propose a command that commits only once a quorum holds it on disk,
+    /// even under `CommitRule::Received`: one whose loss after commitment the
+    /// caller cannot tolerate, such as a handoff to another system. Entries
+    /// after it wait for it. Under `CommitRule::Durable` it is `propose`.
+    pub fn propose_durable(&mut self, cmd: Command) -> Result<(LogIndex, Effects), ProposeError> {
+        self.propose_commands(vec![cmd], true)
+    }
+
+    fn propose_commands(
+        &mut self,
+        commands: Vec<Command>,
+        durable: bool,
+    ) -> Result<(LogIndex, Effects), ProposeError> {
         match &mut self.role {
             RoleState::Leader(leader) => {
                 if leader.transferring() {
@@ -422,7 +451,8 @@ impl RaftNode {
                 if self.core.proposal_limit_exceeded(&commands) {
                     return Err(ProposeError::Throttled);
                 }
-                let (index, effects, should_step_down) = leader.propose(&mut self.core, commands);
+                let (index, effects, should_step_down) =
+                    leader.propose_commands(&mut self.core, commands, durable);
 
                 // Handle step-down if config change removed us
                 if should_step_down {
@@ -630,6 +660,7 @@ mod tests {
             payload: Payload::AppendResponse(AppendResponse {
                 success: true,
                 last_log_index: noop_index,
+                durable: true,
             }),
         });
         assert_eq!(node.commit_index(), noop_index);
@@ -694,6 +725,7 @@ mod tests {
             payload: Payload::AppendResponse(AppendResponse {
                 success: true,
                 last_log_index: res.0,
+                durable: true,
             }),
         };
         node.step(ack);
@@ -794,6 +826,7 @@ mod tests {
             payload: Payload::AppendResponse(AppendResponse {
                 success: true,
                 last_log_index: config_index,
+                durable: true,
             }),
         };
         node.step(ack1);
@@ -808,6 +841,7 @@ mod tests {
             payload: Payload::AppendResponse(AppendResponse {
                 success: true,
                 last_log_index: config_index,
+                durable: true,
             }),
         };
         node.step(ack2);
@@ -857,6 +891,7 @@ mod tests {
             payload: Payload::AppendResponse(AppendResponse {
                 success: true,
                 last_log_index: config_index,
+                durable: true,
             }),
         };
         node.step(ack1);
@@ -904,6 +939,7 @@ mod tests {
             payload: Payload::AppendResponse(AppendResponse {
                 success: true,
                 last_log_index: joint_index,
+                durable: true,
             }),
         };
         node.step(ack);
@@ -956,7 +992,11 @@ mod tests {
             from: NodeId(1),
             to: NodeId(0),
             term: core.term(),
-            payload: Payload::AppendResponse(AppendResponse { success: true, last_log_index: 0 }),
+            payload: Payload::AppendResponse(AppendResponse {
+                success: true,
+                last_log_index: 0,
+                durable: true,
+            }),
         };
         let result = leader.step(&mut core, Event::Message(ack));
         assert!(!result.effects.persist, "ack updates volatile state only");
@@ -1000,6 +1040,7 @@ mod tests {
             payload: Payload::AppendResponse(AppendResponse {
                 success: true,
                 last_log_index: config_index,
+                durable: true,
             }),
         };
         node.step(old_ack);
@@ -1018,6 +1059,7 @@ mod tests {
             payload: Payload::AppendResponse(AppendResponse {
                 success: true,
                 last_log_index: config_index,
+                durable: true,
             }),
         };
         node.step(new_ack);
@@ -1052,7 +1094,11 @@ mod tests {
             from: NodeId(1),
             to: NodeId(0),
             term: node.term(),
-            payload: Payload::AppendResponse(AppendResponse { success: true, last_log_index: 1 }),
+            payload: Payload::AppendResponse(AppendResponse {
+                success: true,
+                last_log_index: 1,
+                durable: true,
+            }),
         };
         node.step(ack);
 
@@ -1104,7 +1150,11 @@ mod tests {
             from: NodeId(1),
             to: NodeId(0),
             term: node.term(),
-            payload: Payload::AppendResponse(AppendResponse { success: true, last_log_index: 3 }),
+            payload: Payload::AppendResponse(AppendResponse {
+                success: true,
+                last_log_index: 3,
+                durable: true,
+            }),
         });
         assert!(
             effects
@@ -1214,7 +1264,11 @@ mod tests {
             from: NodeId(1),
             to: NodeId(0),
             term: leader_term,
-            payload: Payload::AppendResponse(AppendResponse { success: true, last_log_index: 1 }),
+            payload: Payload::AppendResponse(AppendResponse {
+                success: true,
+                last_log_index: 1,
+                durable: true,
+            }),
         };
         node0.step(ack);
 
@@ -1290,6 +1344,7 @@ mod tests {
                     payload: Payload::AppendResponse(AppendResponse {
                         success: true,
                         last_log_index: 0,
+                        durable: true,
                     }),
                 });
             }
@@ -1306,6 +1361,7 @@ mod tests {
             payload: Payload::AppendResponse(AppendResponse {
                 success: true,
                 last_log_index: node.core.log().last_index(),
+                durable: true,
             }),
         });
 
@@ -1320,6 +1376,7 @@ mod tests {
                 payload: Payload::AppendResponse(AppendResponse {
                     success: true,
                     last_log_index: node.core.log().last_index(),
+                    durable: true,
                 }),
             });
         }
@@ -1339,6 +1396,7 @@ mod tests {
                 payload: Payload::AppendResponse(AppendResponse {
                     success: true,
                     last_log_index: node.core.log().last_index(),
+                    durable: true,
                 }),
             });
 

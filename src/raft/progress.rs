@@ -28,25 +28,36 @@ pub(crate) enum ProgressState {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Progress {
+    /// Highest index acknowledged, received or durable.
     pub(crate) match_index: LogIndex,
+    /// Highest index acknowledged as on the follower's disk, never above `match_index`.
+    pub(crate) durable_index: LogIndex,
     pub(crate) next_index: LogIndex,
     pub(crate) state: ProgressState,
 }
 
 impl Progress {
     pub(crate) fn new(next_index: LogIndex) -> Self {
-        Self { match_index: 0, next_index, state: ProgressState::Probe { paused: false } }
+        Self {
+            match_index: 0,
+            durable_index: 0,
+            next_index,
+            state: ProgressState::Probe { paused: false },
+        }
     }
 
     pub(crate) fn probe(&mut self) {
         self.state = ProgressState::Probe { paused: false };
     }
 
-    /// Record a successful append up to `index`.
-    pub(crate) fn acknowledge(&mut self, index: LogIndex, pipelining: bool) {
+    /// Record a successful append up to `index`, on the follower's disk when `durable`.
+    pub(crate) fn acknowledge(&mut self, index: LogIndex, durable: bool, pipelining: bool) {
         // Figure 3.1, leader state: matchIndex increases monotonically, so a
         // reordered ack cannot lower it.
         self.match_index = self.match_index.max(index);
+        if durable {
+            self.durable_index = self.durable_index.max(index);
+        }
         self.next_index = self.next_index.max(self.match_index + 1);
         match &mut self.state {
             ProgressState::Replicate { inflight } => {
@@ -68,6 +79,11 @@ impl Progress {
         if matches!(self.state, ProgressState::Snapshot { .. }) {
             return;
         }
+        // A follower that received entries but restarted before writing them
+        // refuses below what it acknowledged; only its durable acks still hold.
+        if hint < self.match_index {
+            self.match_index = self.durable_index;
+        }
         // §3.5: decrement nextIndex and retry; the follower's log length lets
         // it skip many entries at once (§4.2.1), never below matchIndex + 1.
         self.next_index = (hint + 1).max(self.match_index + 1);
@@ -77,7 +93,9 @@ impl Progress {
     /// Record a follower's answer to a snapshot that ends at `index`.
     pub(crate) fn snapshot_answered(&mut self, index: LogIndex, success: bool) {
         if success {
+            // The follower persists an installed snapshot before it answers.
             self.match_index = self.match_index.max(index);
+            self.durable_index = self.durable_index.max(index);
         }
         self.next_index = self.match_index + 1;
         self.probe();

@@ -11,6 +11,11 @@
 //! restart from the state they last persisted. After every step the cluster is
 //! checked against the safety properties of Figure 3.2 of Ongaro's
 //! dissertation, plus the follower invariants that broke in practice.
+//!
+//! Under `CommitRule::Received` followers acknowledge before their disk
+//! write, and a crash discards a write not yet complete. Until a crash loses
+//! such a write every property must still hold; afterwards they must hold
+//! for the entries a leader reported durable on a quorum.
 
 // Hegel's rules take their `TestCase` by value, node ids are 1..=4, the
 // statistics are counts far below 2^52, and a livelocked network panics.
@@ -28,7 +33,8 @@ use hegel::TestCase;
 use hegel::generators as gs;
 
 use dedalus_raft::raft::{
-    Config, ConfigChange, Entry, Members, Message, Persistent, RaftNode, ReadOnly, SnapshotOutcome,
+    CommitRule, Config, ConfigChange, Entry, Members, Message, Persistent, RaftNode, ReadOnly,
+    SnapshotOutcome,
 };
 use dedalus_raft::{Command, LogIndex, NodeId, ReadIndex, Term};
 
@@ -85,6 +91,8 @@ struct Cluster {
     cut: BTreeSet<(NodeId, NodeId)>,
     leaders: BTreeMap<Term, NodeId>,
     committed: BTreeMap<LogIndex, Committed>,
+    /// Entries a leader reported durable on a quorum, which no crash loses.
+    finalized: BTreeMap<LogIndex, Committed>,
     commit_floor: Vec<LogIndex>,
     leader_logs: Vec<Option<(Term, Vec<Entry>)>>,
     reads: Vec<PendingRead>,
@@ -97,6 +105,11 @@ struct Cluster {
     timeout_nows: Vec<Message>,
     next_command: u64,
     read_only: ReadOnly,
+    commit_rule: CommitRule,
+    /// Set once a crash discarded a received but unwritten follower log,
+    /// after which committed entries that were not durable on a quorum may
+    /// be lost, the exposure `CommitRule::Received` accepts.
+    lossy: bool,
     /// Clocks advance only together, the bounded drift leases assume (§6.4.1).
     lockstep: bool,
     /// Ticks every clock has advanced together.
@@ -366,11 +379,24 @@ impl Cluster {
 
 #[hegel::test]
 fn raft_safety(tc: TestCase) {
-    hegel::stateful::machine(Cluster::new(ReadOnly::Safe, false, &tc)).steps(600).run(tc);
+    hegel::stateful::machine(Cluster::new(ReadOnly::Safe, false, CommitRule::Durable, &tc))
+        .steps(600)
+        .run(tc);
+}
+
+/// Followers acknowledge on receipt and write afterwards, and crashes lose
+/// what they had not written.
+#[hegel::test]
+fn raft_received_safety(tc: TestCase) {
+    hegel::stateful::machine(Cluster::new(ReadOnly::Safe, false, CommitRule::Received, &tc))
+        .steps(600)
+        .run(tc);
 }
 
 /// Lease reads keep Read Index Safety while clocks advance in lockstep.
 #[hegel::test]
 fn raft_lease_safety(tc: TestCase) {
-    hegel::stateful::machine(Cluster::new(ReadOnly::LeaseBased, true, &tc)).steps(600).run(tc);
+    hegel::stateful::machine(Cluster::new(ReadOnly::LeaseBased, true, CommitRule::Durable, &tc))
+        .steps(600)
+        .run(tc);
 }

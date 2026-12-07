@@ -10,7 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dedalus_raft::NodeId;
 use dedalus_raft::raft::{
-    Effects, InstallSnapshotRequest, Message, Payload, RaftNode, ReadOnly, SnapshotOutcome,
+    CommitRule, Effects, InstallSnapshotRequest, Message, Payload, RaftNode, ReadOnly,
+    SnapshotOutcome,
 };
 use hegel::TestCase;
 use hegel::generators as gs;
@@ -19,10 +20,16 @@ use super::stats::Stats;
 use super::{Cluster, NODES, config, node_id};
 
 impl Cluster {
-    pub(super) fn new(read_only: ReadOnly, lockstep: bool, tc: &TestCase) -> Self {
+    pub(super) fn new(
+        read_only: ReadOnly,
+        lockstep: bool,
+        commit_rule: CommitRule,
+        tc: &TestCase,
+    ) -> Self {
         let voters: Vec<NodeId> = (0..NODES).map(node_id).collect();
+        let configure = |id| config(id, read_only).with_commit_rule(commit_rule);
         let nodes: Vec<RaftNode> =
-            voters.iter().map(|&id| RaftNode::new(config(id, read_only), &voters)).collect();
+            voters.iter().map(|&id| RaftNode::new(configure(id), &voters)).collect();
         Cluster {
             disks: nodes.iter().map(|node| node.persistent().clone()).collect(),
             nodes: nodes.into_iter().map(Some).collect(),
@@ -31,6 +38,7 @@ impl Cluster {
             cut: BTreeSet::new(),
             leaders: BTreeMap::new(),
             committed: BTreeMap::new(),
+            finalized: BTreeMap::new(),
             commit_floor: vec![0; NODES],
             leader_logs: vec![None; NODES],
             reads: Vec::new(),
@@ -39,6 +47,8 @@ impl Cluster {
             timeout_nows: Vec::new(),
             next_command: 0,
             read_only,
+            commit_rule,
+            lossy: false,
             lockstep,
             clock: 0,
             lease_acks: vec![None; NODES],
@@ -61,16 +71,26 @@ impl Cluster {
     /// acknowledgment leaves before it is durable. A leader counts its own
     /// log only once told its write completed. A snapshot becomes a transfer
     /// that `deliver_snapshot` or `fail_snapshot` ends.
+    ///
+    /// Under `CommitRule::Received` a follower's write is pending too, and only
+    /// its early acknowledgments may pass it: a step that sends anything else
+    /// writes first and reports the write, as the runtime reports each one.
     pub(super) fn absorb(&mut self, index: usize, effects: Effects) {
         let Some(node) = self.nodes[index].as_mut() else { return };
         self.stats.observe_role(index, node);
         let parallel = self.leading[index] && node.is_leader();
         self.leading[index] = node.is_leader();
-        if effects.persist && !parallel {
+        let deferred = self.commit_rule == CommitRule::Received && !parallel;
+        if effects.persist && !parallel && !deferred {
             self.disks[index] = node.persistent().clone();
         }
-        if effects.persist && node.is_leader() {
+        if effects.persist && (node.is_leader() || deferred) {
             self.unsynced.insert(index);
+        }
+        let mut written = None;
+        if deferred && !effects.messages.is_empty() && self.unsynced.remove(&index) {
+            self.disks[index] = node.persistent().clone();
+            written = Some(node.persistent().log.last_index());
         }
         self.snapshots.extend(effects.send_snapshots.into_iter().map(|snapshot| Message {
             from: node.id(),
@@ -80,7 +100,7 @@ impl Cluster {
                 meta: snapshot.meta,
             }),
         }));
-        for message in effects.messages {
+        for message in effects.early_messages.into_iter().chain(effects.messages) {
             if self.cut.contains(&(message.from, message.to)) {
                 self.stats.cut += 1;
                 continue;
@@ -103,6 +123,11 @@ impl Cluster {
         let commit = node.commit_index();
         node.advance(commit);
         self.check();
+        if let Some(written) = written {
+            let effects =
+                self.nodes[index].as_mut().expect("still up").disk_write_complete(written);
+            self.absorb(index, effects);
+        }
     }
 
     pub(super) fn draw_snapshot(tc: &TestCase, len: usize) -> usize {
@@ -126,6 +151,11 @@ impl Cluster {
         // A crashed sender's transfers die with it, and its next boot is no leader to report to.
         self.snapshots.retain(|transfer| transfer.from != node_id(index));
         self.reads.retain(|read| read.node != index);
+        // A leader counts only what its disk holds; a follower may have
+        // acknowledged what it had not written.
+        if self.unsynced.contains(&index) && !self.leading[index] {
+            self.lossy = true;
+        }
         self.nodes[index] = None;
         self.commit_floor[index] = 0;
         self.leader_logs[index] = None;
@@ -134,7 +164,7 @@ impl Cluster {
     }
 
     pub(super) fn restart_node(&mut self, index: usize) {
-        let config = config(node_id(index), self.read_only);
+        let config = config(node_id(index), self.read_only).with_commit_rule(self.commit_rule);
         self.nodes[index] = Some(RaftNode::restore(config, self.disks[index].clone()));
     }
 

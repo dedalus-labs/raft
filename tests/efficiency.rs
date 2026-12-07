@@ -538,6 +538,7 @@ fn heartbeat_ack_minimal_work() {
         payload: Payload::AppendResponse(AppendResponse {
             success: true,
             last_log_index: 1, // Same as leader - fully caught up
+            durable: true,
         }),
     };
 
