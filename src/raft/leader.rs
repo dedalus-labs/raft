@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::{Command, LogIndex, NodeId};
 
 use super::StepResult;
-use super::core::Core;
+use super::core::{CommitRule, Core};
 use super::event::{
     AppendResponse, Effects, Event, Message, Payload, PreVoteResponse, VoteRequest, VoteResponse,
 };
@@ -71,6 +71,10 @@ pub struct Leader {
     quorum_deadline: u64,
     /// Leadership transfer waiting for its target to catch up and win.
     transfer: Option<Transfer>,
+    /// Uncommitted entries that commit only once a quorum holds them on disk,
+    /// whatever the commit rule: this term's no-op, configuration entries and
+    /// durable proposals.
+    durable_required: BTreeSet<LogIndex>,
 }
 
 impl Leader {
@@ -100,6 +104,9 @@ impl Leader {
             active: BTreeSet::new(),
             quorum_deadline: core.ticks + core.config.election_timeout.0,
             transfer: None,
+            // Committing the no-op commits every earlier term's entries, which
+            // an earlier leader may have counted only as received.
+            durable_required: BTreeSet::from([last_index]),
         };
 
         leader.record_own_append(core);
@@ -121,10 +128,15 @@ impl Leader {
         let last_index = core.log().last_index();
         let own = self.progress.entry(core.id()).or_insert_with(|| Progress::new(last_index + 1));
         own.match_index = last_index;
+        own.durable_index = last_index;
     }
 
     fn match_index(&self, id: NodeId) -> LogIndex {
         self.progress.get(&id).map_or(0, |progress| progress.match_index)
+    }
+
+    fn durable_index(&self, id: NodeId) -> LogIndex {
+        self.progress.get(&id).map_or(0, |progress| progress.durable_index)
     }
 
     /// Ticks until heartbeat.
@@ -156,10 +168,24 @@ impl Leader {
         core: &mut Core,
         commands: Vec<Command>,
     ) -> (LogIndex, Effects, bool) {
+        self.propose_commands(core, commands, false)
+    }
+
+    /// Propose a batch as `propose` does; a `durable` batch commits only once
+    /// a quorum holds it on disk, whatever the commit rule.
+    pub fn propose_commands(
+        &mut self,
+        core: &mut Core,
+        commands: Vec<Command>,
+        durable: bool,
+    ) -> (LogIndex, Effects, bool) {
         let first = core.log().last_index() + 1;
         let term = core.term();
         for (index, command) in (first..).zip(commands) {
             core.log_mut().append(Entry { term, index, payload: EntryPayload::Command(command) });
+            if durable {
+                self.durable_required.insert(index);
+            }
         }
         self.record_own_append(core);
 
@@ -235,6 +261,7 @@ impl Leader {
         let index = core.log().last_index() + 1;
         let entry = Entry { term: core.term(), index, payload: EntryPayload::Config(new_config) };
         core.log_mut().append(entry);
+        self.durable_required.insert(index);
 
         // §4.1: the configuration takes effect once appended, and the entry is
         // replicated to the new configuration's servers.
@@ -327,6 +354,7 @@ impl Leader {
         let own = self.progress.entry(core.id()).or_insert_with(|| Progress::new(index + 1));
         if index > own.match_index {
             own.match_index = index;
+            own.durable_index = index;
 
             // Check if we can now commit more entries
             let (effects, should_step_down) = self.maybe_commit(core);
@@ -396,6 +424,7 @@ impl Leader {
             Payload::AppendRequest(_) => Payload::AppendResponse(AppendResponse {
                 success: false,
                 last_log_index: core.log().last_index(),
+                durable: true,
             }),
             Payload::Heartbeat { .. } => Payload::HeartbeatResponse,
             _ => return Effects::none(),
@@ -443,33 +472,69 @@ impl Leader {
         (effects, false)
     }
 
-    /// Find the highest log index that has quorum and update `commit_index`.
+    /// Find the highest log index that has quorum and update `commit_index`,
+    /// then the highest committed one a quorum holds on disk.
     ///
     /// Only commits entries from the current term (§3.6.2).
     /// Figure 3.1, Leaders: "If there exists an N such that N > commitIndex, a
     /// majority of matchIndex[i] ≥ N, and log[N].term == currentTerm: set
-    /// commitIndex = N (§3.5, §3.6)."
-    fn advance_commit_index(&self, core: &mut Core) {
+    /// commitIndex = N (§3.5, §3.6)." Here a match counts only once durable,
+    /// unless `CommitRule::Received` lets received ones count.
+    fn advance_commit_index(&mut self, core: &mut Core) {
         // §4.1: the latest configuration decides commitment; a joint one
         // needs both majorities (§4.3).
         let config = core.effective_config();
         let max_possible = core.log().last_index();
+        let received = core.config.commit_rule == CommitRule::Received;
+        let own_durable = self.durable_index(core.id());
 
-        // Search from highest to lowest, stopping at first quorum
-        for candidate in (core.commit_index + 1..=max_possible).rev() {
-            // §3.6.2: commit only entries from the current term by counting
-            // replicas; earlier entries commit with them (Log Matching).
-            if core.log().term_at(candidate) != core.term() {
-                continue; // Only commit entries from current term
+        // An entry that commits durably lifts the floor on received ones, so
+        // search again until nothing more commits.
+        loop {
+            let committed = core.commit_index;
+            // Received acknowledgments never commit past an entry that must be durable.
+            self.durable_required = self.durable_required.split_off(&(committed + 1));
+            let durable_floor = self.durable_required.first().copied();
+            // Search from highest to lowest, stopping at first quorum
+            for candidate in (committed + 1..=max_possible).rev() {
+                // §3.6.2: commit only entries from the current term by counting
+                // replicas; earlier entries commit with them (Log Matching).
+                if core.log().term_at(candidate) != core.term() {
+                    continue; // Only commit entries from current term
+                }
+
+                // §10.2.1: the leader's own match index counts only what its disk holds.
+                let durable = config.has_quorum(|voter| self.durable_index(voter) >= candidate);
+                let received = received
+                    && durable_floor.is_none_or(|floor| candidate < floor)
+                    && own_durable >= candidate
+                    && config.has_quorum(|voter| self.match_index(voter) >= candidate);
+
+                if durable || received {
+                    core.commit_index = candidate;
+                    break;
+                }
             }
-
-            // §10.2.1: the leader's own match index counts only what its disk holds.
-            let has_quorum = config.has_quorum(|voter| self.match_index(voter) >= candidate);
-
-            if has_quorum {
-                core.commit_index = candidate;
-                return;
+            if core.commit_index == committed {
+                break;
             }
+        }
+        self.advance_durable_commit_index(core, &config);
+    }
+
+    /// Record the highest committed entry of this term a quorum holds on disk;
+    /// earlier entries are then durable on that quorum too (Log Matching).
+    fn advance_durable_commit_index(
+        &self,
+        core: &mut Core,
+        config: &super::membership::Configuration,
+    ) {
+        let durable = (core.durable_commit_index..=core.commit_index)
+            .rev()
+            .take_while(|&candidate| core.log().term_at(candidate) == core.term())
+            .find(|&candidate| config.has_quorum(|voter| self.durable_index(voter) >= candidate));
+        if let Some(durable) = durable {
+            core.durable_commit_index = durable;
         }
     }
 
@@ -517,6 +582,7 @@ impl Leader {
             index: new_index,
             payload: EntryPayload::Config(target),
         });
+        self.durable_required.insert(new_index);
 
         self.reinit_progress(core);
         self.broadcast_append(core, Heartbeat::Skip).with_persist()

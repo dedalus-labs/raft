@@ -17,7 +17,7 @@
 use crate::{LogIndex, NodeId};
 
 use super::StepResult;
-use super::core::Core;
+use super::core::{CommitRule, Core};
 use super::event::{
     AppendRequest, AppendResponse, Effects, Event, InstallSnapshotRequest, InstallSnapshotResponse,
     Message, Payload, PreVoteRequest, PreVoteResponse, ReadIndexRequest, ReadIndexResponse,
@@ -34,6 +34,10 @@ pub struct Follower {
     pub election_deadline: u64,
     /// Tick when we last heard from a leader (for disruptive-vote guard).
     pub last_contact_tick: Option<u64>,
+    /// Highest index this log is known to share with `leader` in this term.
+    /// A durable acknowledgment never claims past it: entries beyond it may
+    /// be an earlier leader's, still awaiting truncation.
+    matched: LogIndex,
 }
 
 impl Follower {
@@ -41,7 +45,12 @@ impl Follower {
     /// drawn from a fixed interval keep split votes rare).
     pub fn new(core: &mut Core, leader: Option<NodeId>) -> Self {
         let timeout = core.random_election_timeout();
-        Self { leader, election_deadline: core.ticks + timeout, last_contact_tick: None }
+        Self {
+            leader,
+            election_deadline: core.ticks + timeout,
+            last_contact_tick: None,
+            matched: 0,
+        }
     }
 
     /// Create a follower from persisted state. It may have acknowledged a
@@ -71,8 +80,7 @@ impl Follower {
     pub fn step(&mut self, core: &mut Core, event: Event) -> StepResult {
         match event {
             Event::Tick => self.handle_tick(core),
-            // DiskWriteComplete is only relevant for leader
-            Event::DiskWriteComplete(_) => StepResult::none(),
+            Event::DiskWriteComplete(index) => self.handle_disk_write_complete(core, index),
             Event::Message(msg) => {
                 // §4.2.3: within the minimum election timeout of hearing from a
                 // leader, neither update the term nor grant a vote. A transfer
@@ -99,6 +107,8 @@ impl Follower {
                 if msg.term > core.term() {
                     term_updated = core.maybe_update_term(msg.term);
                     self.reset_deadline(core);
+                    // A new term's leader has confirmed none of this log yet.
+                    self.matched = 0;
                     if matches!(
                         msg.payload,
                         Payload::AppendRequest(_)
@@ -137,6 +147,50 @@ impl Follower {
                 }
                 StepResult { transition, effects }
             }
+        }
+    }
+
+    /// Under `CommitRule::Received`, tell the leader what its disk now holds.
+    /// Under `CommitRule::Durable` every acknowledgment already waits for it.
+    fn handle_disk_write_complete(&self, core: &Core, index: LogIndex) -> StepResult {
+        let durable = index.min(self.matched).min(core.log().last_index());
+        match self.leader {
+            Some(leader) if core.config.commit_rule == CommitRule::Received && durable > 0 => {
+                StepResult::stay(Effects::none().with_early_message(Message {
+                    from: core.id(),
+                    to: leader,
+                    term: core.term(),
+                    payload: Payload::AppendResponse(AppendResponse {
+                        success: true,
+                        last_log_index: durable,
+                        durable: true,
+                    }),
+                }))
+            }
+            _ => StepResult::none(),
+        }
+    }
+
+    /// Acknowledge an append whose entries through `last` this log shares
+    /// with the leader. Under `CommitRule::Received` it goes before the disk
+    /// write, claiming only receipt; otherwise it waits for the write.
+    fn acknowledge_append(&mut self, core: &Core, to: NodeId, last: LogIndex) -> Effects {
+        self.matched = self.matched.max(last);
+        let received = core.config.commit_rule == CommitRule::Received;
+        let resp = Message {
+            from: core.id(),
+            to,
+            term: core.term(),
+            payload: Payload::AppendResponse(AppendResponse {
+                success: true,
+                last_log_index: last,
+                durable: !received,
+            }),
+        };
+        if received {
+            Effects::none().with_early_message(resp)
+        } else {
+            Effects::none().with_message(resp)
         }
     }
 
@@ -203,16 +257,7 @@ impl Follower {
         // append below it, whose entries this log may have compacted, is answered with the
         // commit index, as etcd's handleAppendEntries does.
         if req.prev_log_index < core.commit_index {
-            let resp = Message {
-                from: core.id(),
-                to: from,
-                term: core.term(),
-                payload: Payload::AppendResponse(AppendResponse {
-                    success: true,
-                    last_log_index: core.commit_index,
-                }),
-            };
-            return StepResult::stay(Effects::none().with_message(resp));
+            return StepResult::stay(self.acknowledge_append(core, from, core.commit_index));
         }
 
         // Figure 3.1, AppendEntries receiver step 2: reply false if the log has no
@@ -232,6 +277,7 @@ impl Follower {
                 payload: Payload::AppendResponse(AppendResponse {
                     success: false,
                     last_log_index: hint,
+                    durable: true,
                 }),
             };
             return StepResult::stay(Effects::none().with_message(resp));
@@ -263,22 +309,13 @@ impl Follower {
         let last_new = req.entries.last().map_or(req.prev_log_index, |entry| entry.index);
         core.commit_index = core.commit_index.max(req.leader_commit.min(last_new));
 
-        // §3.8: new entries are persisted before the reply counts them toward commitment.
+        // §3.8: new entries are persisted before the reply counts them toward
+        // commitment, or before a durable one does under `CommitRule::Received`.
         let mut effects = Effects::none();
         if persist {
             effects = effects.with_persist();
         }
-
-        let resp = Message {
-            from: core.id(),
-            to: from,
-            term: core.term(),
-            payload: Payload::AppendResponse(AppendResponse {
-                success: true,
-                last_log_index: last_new,
-            }),
-        };
-        StepResult::stay(effects.with_message(resp))
+        StepResult::stay(effects.merge(self.acknowledge_append(core, from, last_new)))
     }
 
     /// Record the leader's contact. A heartbeat carries no entries, so it
@@ -386,6 +423,7 @@ impl Follower {
             Payload::AppendRequest(_) => Payload::AppendResponse(AppendResponse {
                 success: false,
                 last_log_index: core.log().last_index(),
+                durable: true,
             }),
             Payload::ReadIndexRequest(req) => Payload::ReadIndexResponse(ReadIndexResponse {
                 id: req.id,

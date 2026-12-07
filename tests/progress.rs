@@ -58,7 +58,11 @@ fn stale_rejection_keeps_next_index_past_match() {
         from: follower,
         to: nodes[leader].id(),
         term: nodes[leader].term(),
-        payload: Payload::AppendResponse(AppendResponse { success: false, last_log_index: 5 }),
+        payload: Payload::AppendResponse(AppendResponse {
+            success: false,
+            last_log_index: 5,
+            durable: true,
+        }),
     };
     let resent = nodes[leader].step(stale).messages;
     let prev_log_index = resent.iter().find_map(|message| match &message.payload {
