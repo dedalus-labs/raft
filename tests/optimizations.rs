@@ -347,6 +347,7 @@ fn pipelining_handles_rejection() {
         payload: Payload::AppendResponse(AppendResponse {
             success: false,
             last_log_index: 0, // Follower is behind
+            durable: true,
         }),
     };
 

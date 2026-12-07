@@ -39,6 +39,7 @@ fn elect(mut node: RaftNode) -> RaftNode {
         payload: Payload::AppendResponse(AppendResponse {
             success: true,
             last_log_index: noop_index,
+            durable: true,
         }),
     });
     assert_eq!(node.commit_index(), noop_index);

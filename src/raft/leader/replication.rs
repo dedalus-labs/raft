@@ -161,7 +161,7 @@ impl Leader {
         }
 
         // Figure 3.1, Leaders: if successful, update nextIndex and matchIndex (§3.5).
-        progress.acknowledge(resp.last_log_index, core.config.pipelining);
+        progress.acknowledge(resp.last_log_index, resp.durable, core.config.pipelining);
         let (effects, should_step_down) = self.maybe_commit(core);
         if should_step_down {
             return StepResult::to_follower(None, effects);

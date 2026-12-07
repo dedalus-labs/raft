@@ -32,6 +32,9 @@ pub enum Event {
     /// 2. After disk write completes, inject this event with the last written index
     ///
     /// This updates the leader's own `match_index`, potentially allowing commit.
+    /// Under `CommitRule::Received` a follower answers it with a durable
+    /// acknowledgment to its leader. Report only an index whose entry the
+    /// write made durable and the log still holds under the same term.
     DiskWriteComplete(LogIndex),
 }
 
@@ -123,6 +126,18 @@ pub struct AppendRequest {
 pub struct AppendResponse {
     pub success: bool,
     pub last_log_index: LogIndex,
+    /// Whether the follower's disk holds the entries through `last_log_index`.
+    ///
+    /// A follower under `CommitRule::Received` acknowledges an append before
+    /// its disk write with `durable: false`, then acknowledges again with
+    /// `durable: true` once the write completes. Absent on the wire, it is
+    /// `true`: a sender without the field persists before it replies.
+    #[serde(default = "durable_by_default")]
+    pub durable: bool,
+}
+
+fn durable_by_default() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -176,16 +191,22 @@ pub struct InstallSnapshotResponse {
 /// Effects produced by a step of the automaton.
 ///
 /// The caller is responsible for:
-/// 1. Persisting state if `persist` is true (before sending messages)
-/// 2. Sending messages to the network
+/// 1. Persisting state if `persist` is true (before sending `messages`)
+/// 2. Sending messages to the network (`early_messages` need not wait)
 /// 3. Applying committed entries to the state machine
 /// 4. Handling snapshot requests
 #[derive(Debug, Default)]
 pub struct Effects {
     /// Whether persistent state changed and must be written to disk.
     pub persist: bool,
-    /// Messages to send to other nodes.
+    /// Messages to send to other nodes, each after every disk write this or
+    /// an earlier step requested.
     pub messages: Vec<Message>,
+    /// Messages that may be sent before earlier disk writes complete: a
+    /// follower's acknowledgments under `CommitRule::Received`. They claim
+    /// only what the follower holds in memory, or what a completed write made
+    /// durable.
+    pub early_messages: Vec<Message>,
     /// Snapshot to send to a follower (leader only).
     /// The I/O layer should transfer the snapshot data and then send
     /// an `InstallSnapshotRequest` to the follower.
@@ -237,6 +258,12 @@ impl Effects {
     }
 
     #[must_use]
+    pub fn with_early_message(mut self, msg: Message) -> Self {
+        self.early_messages.push(msg);
+        self
+    }
+
+    #[must_use]
     pub fn with_send_snapshot(mut self, snapshot: SendSnapshot) -> Self {
         self.send_snapshots.push(snapshot);
         self
@@ -252,6 +279,7 @@ impl Effects {
     pub fn merge(mut self, other: Effects) -> Self {
         self.persist |= other.persist;
         self.messages.extend(other.messages);
+        self.early_messages.extend(other.early_messages);
         self.send_snapshots.extend(other.send_snapshots);
         self.install_snapshot = other.install_snapshot.or(self.install_snapshot);
         self

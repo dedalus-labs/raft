@@ -31,6 +31,27 @@ pub enum ReadOnly {
     LeaseBased,
 }
 
+/// What a follower's acknowledgment must mean before it counts toward commitment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CommitRule {
+    /// A quorum of voters holds the entry on disk (§3.8).
+    #[default]
+    Durable,
+    /// The leader holds the entry on disk and a quorum of voters has received
+    /// it, possibly before their own disk writes. Followers acknowledge an
+    /// append before their disk write and again after it.
+    ///
+    /// A committed entry can then be lost only while no quorum holds it on
+    /// disk: the leader must stop leading, crashed or cut off, and enough
+    /// followers that received it must crash before their writes complete
+    /// that a leader is elected without it. `max_uncommitted_entries` and
+    /// `max_uncommitted_bytes` then bound the entries not yet durable on a
+    /// quorum, so the bound caps what that can lose. Configuration entries, each leader's first entry (which
+    /// commits every earlier term's) and `RaftNode::propose_durable` commands
+    /// still commit only once a quorum holds them on disk.
+    Received,
+}
+
 /// Static configuration for a Raft node.
 ///
 /// # Timing Requirements (§3.9)
@@ -111,6 +132,9 @@ pub struct Config {
     pub check_quorum: bool,
     /// How reads confirm leadership; leases are off by default.
     pub read_only: ReadOnly,
+    /// What an acknowledgment must mean before it counts toward commitment.
+    /// Every member of a group should use the same rule.
+    pub commit_rule: CommitRule,
 }
 
 impl Config {
@@ -137,6 +161,7 @@ impl Config {
             pipelining: true,
             check_quorum: true,
             read_only: ReadOnly::Safe,
+            commit_rule: CommitRule::Durable,
         }
     }
 
@@ -188,6 +213,13 @@ impl Config {
         self.pipelining = enabled;
         self
     }
+
+    /// Choose what an acknowledgment must mean before it counts toward commitment.
+    #[must_use]
+    pub fn with_commit_rule(mut self, commit_rule: CommitRule) -> Self {
+        self.commit_rule = commit_rule;
+        self
+    }
 }
 
 impl Default for Config {
@@ -232,6 +264,10 @@ pub struct Core {
     // Volatile state - all servers. §3.8: the commit index may restart at
     // zero; `restore` starts it at the snapshot, which holds committed entries.
     pub commit_index: LogIndex,
+    /// Highest committed index a quorum of voters holds on disk, as this
+    /// node last learned while leading. Under `CommitRule::Durable` it is
+    /// the commit index.
+    pub durable_commit_index: LogIndex,
     pub last_applied: LogIndex,
 
     // Logical time
@@ -247,7 +283,15 @@ impl Core {
         let rng = config.id.0.wrapping_mul(0x0005_DEEC_E66D).wrapping_add(0xB);
         let bootstrap = Configuration::simple(voters.to_vec());
         let persistent = Persistent { bootstrap_config: bootstrap, ..Persistent::default() };
-        Self { config, persistent, commit_index: 0, last_applied: 0, ticks: 0, rng }
+        Self {
+            config,
+            persistent,
+            commit_index: 0,
+            durable_commit_index: 0,
+            last_applied: 0,
+            ticks: 0,
+            rng,
+        }
     }
 
     /// Restore from persisted state. A snapshot holds only committed
@@ -259,6 +303,8 @@ impl Core {
             config,
             persistent,
             commit_index: snapshot_index,
+            // Committed is not durable on a quorum under `CommitRule::Received`.
+            durable_commit_index: 0,
             last_applied: snapshot_index,
             ticks: 0,
             rng,
@@ -295,10 +341,21 @@ impl Core {
         &mut self.persistent.log
     }
 
+    /// Highest index no longer exposed to loss: the commit index, or under
+    /// `CommitRule::Received` the highest committed index durable on a quorum.
+    pub(crate) fn finalized_index(&self) -> LogIndex {
+        match self.config.commit_rule {
+            CommitRule::Durable => self.commit_index,
+            CommitRule::Received => self.durable_commit_index.min(self.commit_index),
+        }
+    }
+
+    /// Under `CommitRule::Received` the limits count entries not yet durable on
+    /// a quorum, committed or not, which bounds what a correlated crash can lose.
     pub(crate) fn proposal_limit_exceeded(&self, commands: &[Command]) -> bool {
         let last_index = self.log().last_index();
         assert!(self.commit_index <= last_index, "commit index cannot exceed the log");
-        let entries = self.log().slice(self.commit_index + 1, last_index);
+        let entries = self.log().slice(self.finalized_index() + 1, last_index);
         let Ok(uncommitted_entries) = u64::try_from(entries.len().saturating_add(commands.len()))
         else {
             return true;

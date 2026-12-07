@@ -80,8 +80,9 @@ fn arb_append_request() -> impl Strategy<Value = AppendRequest> {
 }
 
 fn arb_append_response() -> impl Strategy<Value = AppendResponse> {
-    (any::<bool>(), arb_log_index())
-        .prop_map(|(success, last_log_index)| AppendResponse { success, last_log_index })
+    (any::<bool>(), arb_log_index(), any::<bool>()).prop_map(
+        |(success, last_log_index, durable)| AppendResponse { success, last_log_index, durable },
+    )
 }
 
 fn arb_payload() -> impl Strategy<Value = Payload> {
