@@ -14,10 +14,52 @@ impl Cluster {
         for index in 0..NODES {
             self.check_node(index);
         }
+        self.check_finalized();
         self.check_log_matching();
-        self.check_snapshots();
-        self.check_reads();
+        if !self.lossy {
+            self.check_snapshots();
+            self.check_reads();
+        }
         self.check_leases();
+    }
+
+    /// Durable Commitment: an entry a leader reports durable on a quorum is
+    /// committed, never differs between reports, and every later leader holds
+    /// it, whatever crashes discarded. Under `CommitRule::Durable` it is the
+    /// commit index, so this repeats State Machine Safety and Leader Completeness.
+    fn check_finalized(&mut self) {
+        for node in self.nodes.iter().flatten() {
+            let (id, term, log) = (node.id(), node.term(), &node.persistent().log);
+            let durable = node.durable_commit_index();
+            assert!(
+                durable <= node.commit_index(),
+                "{id} reports {durable} durable past its commit index {}",
+                node.commit_index()
+            );
+            if !node.is_leader() {
+                continue;
+            }
+            for at in log.snapshot_index() + 1..=durable {
+                let entry = log.get(at).expect("a committed index within the log has an entry");
+                let seen = self
+                    .finalized
+                    .entry(at)
+                    .or_insert_with(|| Committed { observed_in: term, entry: entry.clone() });
+                assert_eq!(
+                    &seen.entry, entry,
+                    "Durable Commitment: {id} reports a different entry durable at {at} in term {term}"
+                );
+            }
+            for (at, seen) in &self.finalized {
+                if seen.observed_in < term && *at > log.snapshot_index() {
+                    assert_eq!(
+                        log.get(*at),
+                        Some(&seen.entry),
+                        "Durable Commitment: leader {id} of term {term} lacks durable index {at}"
+                    );
+                }
+            }
+        }
     }
 
     /// Lease Safety (§6.4.1): once a later term has a leader, no leader of
@@ -108,10 +150,13 @@ impl Cluster {
         );
 
         // State Machine Safety: no two nodes commit different entries at one
-        // index. Snapshot Safety covers the compacted prefix.
+        // index. Snapshot Safety covers the compacted prefix. Once a crash
+        // has lost an acknowledged write, only durable entries are covered.
+        let lossy = self.lossy;
         for at in self.commit_floor[index].max(log.snapshot_index()) + 1..=commit {
             let entry = log.get(at).expect("a committed index within the log has an entry").clone();
             match self.committed.get(&at) {
+                Some(_) if lossy => {}
                 Some(seen) => assert_eq!(
                     seen.entry, entry,
                     "State Machine Safety: {id} committed a different entry at index {at} in term {term}"
@@ -135,7 +180,7 @@ impl Cluster {
         // Leader Completeness: a leader holds every entry committed before
         // its term, in its log or its snapshot.
         for (at, seen) in &self.committed {
-            if seen.observed_in < term && *at > log.snapshot_index() {
+            if !lossy && seen.observed_in < term && *at > log.snapshot_index() {
                 assert_eq!(
                     log.get(*at),
                     Some(&seen.entry),
