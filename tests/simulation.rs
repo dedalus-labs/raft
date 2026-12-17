@@ -94,6 +94,9 @@ struct Cluster {
     /// Entries a leader reported durable on a quorum, which no crash loses.
     finalized: BTreeMap<LogIndex, Committed>,
     commit_floor: Vec<LogIndex>,
+    /// Nodes seen holding commits the cluster lost. A restart lowers the
+    /// commit index below them, but the log still holds what they replaced.
+    lost: BTreeSet<NodeId>,
     leader_logs: Vec<Option<(Term, Vec<Entry>)>>,
     reads: Vec<PendingRead>,
     /// Whether each node led after its last step, which decides whether

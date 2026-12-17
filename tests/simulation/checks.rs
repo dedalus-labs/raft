@@ -21,6 +21,7 @@ impl Cluster {
             self.check_reads();
         }
         self.check_leases();
+        self.mark_lost();
     }
 
     /// Durable Commitment: an entry a leader reports durable on a quorum is

@@ -134,9 +134,26 @@ impl Cluster {
 
     /// Whether a live node holds commits that the newest leader's log replaced.
     fn holds_lost_commits(&self) -> bool {
-        let leaders = self.nodes.iter().flatten().filter(|node| node.is_leader());
-        let leader = leaders.max_by_key(|node| node.term()).map(|node| &node.persistent().log);
+        let leader = self.newest_leader_log();
         self.nodes.iter().flatten().any(|node| self.lost(node, leader))
+    }
+
+    /// Remember every node now holding lost commits, for after it restarts.
+    pub(super) fn mark_lost(&mut self) {
+        let leader = self.newest_leader_log();
+        let lost: Vec<NodeId> = self
+            .nodes
+            .iter()
+            .flatten()
+            .filter(|node| self.lost(node, leader))
+            .map(RaftNode::id)
+            .collect();
+        self.lost.extend(lost);
+    }
+
+    fn newest_leader_log(&self) -> Option<&Log> {
+        let leaders = self.nodes.iter().flatten().filter(|node| node.is_leader());
+        leaders.max_by_key(|node| node.term()).map(|node| &node.persistent().log)
     }
 
     /// The live leader of the newest term, once it has committed an entry of
@@ -173,6 +190,9 @@ impl Cluster {
     /// it committed even once the followers that received it crash and a new leader replaces
     /// it: the loss that rule accepts. Such a node can never catch up, so liveness exempts it.
     fn lost(&self, node: &RaftNode, leader: Option<&Log>) -> bool {
+        if self.lost.contains(&node.id()) {
+            return true;
+        }
         let (Some(leader), true) = (leader, self.lossy) else { return false };
         let log = &node.persistent().log;
         // From the later snapshot's own index: a snapshot may hold a lost commit.
