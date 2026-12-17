@@ -12,7 +12,7 @@
 //! liveness: once a quorum is live and the network delivers, every live voter
 //! catches up to what the leader committed.
 
-use dedalus_raft::raft::RaftNode;
+use dedalus_raft::raft::{Log, RaftNode};
 use dedalus_raft::{LogIndex, NodeId, Term};
 
 use super::{Cluster, config, node_id};
@@ -42,14 +42,15 @@ impl Cluster {
             let node = cluster.nodes[(id.0 - 1) as usize].as_ref();
             node.is_some_and(|node| node.is_leader() && node.term() == term)
         };
-        let caught_up = |cluster: &Self| cluster.lagging(&voters, commit, entry_term).is_empty();
+        let caught_up =
+            |cluster: &Self| cluster.lagging(id, &voters, commit, entry_term).is_empty();
         self.run_until(5 * timeout, |cluster| caught_up(cluster) || !leads(cluster));
         assert!(
             caught_up(self) || !leads(self),
             "Liveness: {id} committed index {commit} in term {term}, yet after {} fault-free \
              ticks leading a live quorum, live voters {:?} lack it:\n{}",
             5 * timeout,
-            self.lagging(&voters, commit, entry_term),
+            self.lagging(id, &voters, commit, entry_term),
             self.describe()
         );
     }
@@ -122,7 +123,20 @@ impl Cluster {
                 self.finish_transfer(0);
             }
         }
-        panic!("Liveness: the network still carries messages after {QUIESCE_ROUNDS} rounds");
+        // A node holding commits the cluster lost answers every probe as matched, so the
+        // leader probes it again at once; only a rebuild would end that exchange.
+        assert!(
+            self.holds_lost_commits(),
+            "Liveness: the network still carries messages after {QUIESCE_ROUNDS} rounds"
+        );
+        self.network.clear();
+    }
+
+    /// Whether a live node holds commits that the newest leader's log replaced.
+    fn holds_lost_commits(&self) -> bool {
+        let leaders = self.nodes.iter().flatten().filter(|node| node.is_leader());
+        let leader = leaders.max_by_key(|node| node.term()).map(|node| &node.persistent().log);
+        self.nodes.iter().flatten().any(|node| self.lost(node, leader))
     }
 
     /// The live leader of the newest term, once it has committed an entry of
@@ -136,12 +150,33 @@ impl Cluster {
 
     /// The live voters among `voters` whose logs lack the entry of `term`
     /// at `commit`. Log Matching then covers the prefix before it.
-    fn lagging(&self, voters: &[NodeId], commit: LogIndex, term: Term) -> Vec<NodeId> {
+    fn lagging(
+        &self,
+        leader: NodeId,
+        voters: &[NodeId],
+        commit: LogIndex,
+        term: Term,
+    ) -> Vec<NodeId> {
+        let leader =
+            self.nodes[(leader.0 - 1) as usize].as_ref().map(|node| &node.persistent().log);
         let lacks = |id: &&NodeId| {
             let Some(node) = self.nodes[(id.0 - 1) as usize].as_ref() else { return false };
             let log = &node.persistent().log;
-            commit >= log.snapshot_index() && log.term_at(commit) != term
+            commit >= log.snapshot_index()
+                && log.term_at(commit) != term
+                && !self.lost(node, leader)
         };
         voters.iter().filter(lacks).copied().collect()
+    }
+
+    /// Under `CommitRule::Received`, a leader cut off after committing on receipt keeps what
+    /// it committed even once the followers that received it crash and a new leader replaces
+    /// it: the loss that rule accepts. Such a node can never catch up, so liveness exempts it.
+    fn lost(&self, node: &RaftNode, leader: Option<&Log>) -> bool {
+        let (Some(leader), true) = (leader, self.lossy) else { return false };
+        let log = &node.persistent().log;
+        let from = log.snapshot_index().max(leader.snapshot_index()) + 1;
+        let to = node.commit_index().min(log.last_index()).min(leader.last_index());
+        (from..=to).any(|index| log.term_at(index) != leader.term_at(index))
     }
 }
