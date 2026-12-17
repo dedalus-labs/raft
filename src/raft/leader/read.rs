@@ -116,7 +116,20 @@ impl Leader {
     /// before the lease ends (§6.4.1).
     fn confirm(&mut self, core: &Core, pending: &PendingReadIndex) {
         self.confirmed_round = self.confirmed_round.max(pending.id);
-        self.lease_expiry = pending.sent_at + core.config.election_timeout.0 / LEASE_DRIFT_FACTOR;
+        // §6.4.1: the lease rests on a quorum promising not to elect another leader. A round
+        // started under an earlier configuration got that promise from its quorum, which may
+        // share no voter with a quorum of the current one, so only a round under the current
+        // configuration extends the lease.
+        if pending.configuration == core.effective_config() {
+            self.lease_expiry =
+                pending.sent_at + core.config.election_timeout.0 / LEASE_DRIFT_FACTOR;
+        }
+    }
+
+    /// A new configuration's quorum promised nothing to this leader, so its lease ends. Lease
+    /// reads resume once a round under the new configuration confirms leadership.
+    pub(super) fn end_lease_for_new_configuration(&mut self) {
+        self.lease_expiry = 0;
     }
 
     fn read_index_requests(core: &Core, pending: &PendingReadIndex) -> Effects {
