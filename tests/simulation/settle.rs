@@ -175,7 +175,8 @@ impl Cluster {
     fn lost(&self, node: &RaftNode, leader: Option<&Log>) -> bool {
         let (Some(leader), true) = (leader, self.lossy) else { return false };
         let log = &node.persistent().log;
-        let from = log.snapshot_index().max(leader.snapshot_index()) + 1;
+        // From the later snapshot's own index: a snapshot may hold a lost commit.
+        let from = log.snapshot_index().max(leader.snapshot_index());
         let to = node.commit_index().min(log.last_index()).min(leader.last_index());
         (from..=to).any(|index| log.term_at(index) != leader.term_at(index))
     }
