@@ -269,6 +269,11 @@ pub struct Core {
     /// the commit index.
     pub durable_commit_index: LogIndex,
     pub last_applied: LogIndex,
+    /// Highest index through which the host reported this log on disk, held
+    /// across roles and lowered when the log loses entries, so an
+    /// acknowledgment can restate durability that an earlier one reported
+    /// and the network lost.
+    pub written: LogIndex,
 
     // Logical time
     pub ticks: u64,
@@ -289,6 +294,7 @@ impl Core {
             commit_index: 0,
             durable_commit_index: 0,
             last_applied: 0,
+            written: 0,
             ticks: 0,
             rng,
         }
@@ -299,6 +305,8 @@ impl Core {
     pub fn restore(config: Config, persistent: Persistent) -> Self {
         let rng = config.id.0.wrapping_mul(0x0005_DEEC_E66D).wrapping_add(0xB);
         let snapshot_index = persistent.log.snapshot_index();
+        // Restored state came off the disk.
+        let written = persistent.log.last_index();
         Self {
             config,
             persistent,
@@ -306,6 +314,7 @@ impl Core {
             // Committed is not durable on a quorum under `CommitRule::Received`.
             durable_commit_index: 0,
             last_applied: snapshot_index,
+            written,
             ticks: 0,
             rng,
         }

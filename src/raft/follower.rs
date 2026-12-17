@@ -173,10 +173,12 @@ impl Follower {
 
     /// Acknowledge an append whose entries through `last` this log shares
     /// with the leader. Under `CommitRule::Received` it goes before the disk
-    /// write, claiming only receipt; otherwise it waits for the write.
+    /// write, claiming only receipt unless the disk already holds them, so the
+    /// leader's next append recovers a durable acknowledgment the network lost;
+    /// otherwise it waits for the write.
     fn acknowledge_append(&mut self, core: &Core, to: NodeId, last: LogIndex) -> Effects {
         self.matched = self.matched.max(last);
-        let received = core.config.commit_rule == CommitRule::Received;
+        let received = core.config.commit_rule == CommitRule::Received && last > core.written;
         let resp = Message {
             from: core.id(),
             to,
@@ -290,6 +292,7 @@ impl Follower {
             // entry and all that follow it (§3.5).
             if existing_term != 0 && existing_term != entry.term {
                 core.log_mut().truncate_after(entry.index - 1);
+                core.written = core.written.min(entry.index - 1);
             }
             // Figure 3.1, AppendEntries receiver step 4: append entries not
             // already in the log, so a repeated RPC is harmless (§3.7).
@@ -411,6 +414,7 @@ impl Follower {
         // Figure 5.3 steps 5 to 7: save the metadata, keep a matching suffix,
         // else discard the entire log.
         core.log_mut().install_snapshot(meta.index, meta.term, meta.configuration.clone());
+        core.written = core.written.min(core.log().last_index());
         core.commit_index = meta.index;
         core.last_applied = core.last_applied.max(meta.index);
 
