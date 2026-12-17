@@ -6,7 +6,7 @@
 //! Replication: appends and snapshots the leader sends each follower, and
 //! the answers that move the follower's progress (§10.2.1, §10.2.2).
 
-use crate::NodeId;
+use crate::{LogIndex, NodeId};
 
 use super::super::StepResult;
 use super::super::core::Core;
@@ -15,7 +15,7 @@ use super::super::event::{
     SendSnapshot, SnapshotOutcome,
 };
 use super::super::log::Entry;
-use super::super::progress::ProgressState;
+use super::super::progress::{Progress, ProgressState};
 use super::Leader;
 
 /// Whether to send an append that carries no entries.
@@ -58,9 +58,7 @@ impl Leader {
                     from: core.id(),
                     to,
                     term: core.term(),
-                    payload: Payload::Heartbeat {
-                        commit: core.commit_index.min(progress.match_index),
-                    },
+                    payload: Payload::Heartbeat { commit: Self::heartbeat_commit(core, progress) },
                 });
             }
             ProgressState::Snapshot { .. } => return Effects::none(),
@@ -96,7 +94,7 @@ impl Leader {
                 from: core.id(),
                 to,
                 term: core.term(),
-                payload: Payload::Heartbeat { commit: core.commit_index.min(progress.match_index) },
+                payload: Payload::Heartbeat { commit: Self::heartbeat_commit(core, progress) },
             });
         }
         match &mut progress.state {
@@ -140,6 +138,15 @@ impl Leader {
             entries.push(entry.clone());
         }
         entries
+    }
+
+    /// The commit index a heartbeat may carry to a follower. A heartbeat skips the consistency
+    /// check, so it carries only what the follower acknowledged durably: a follower that
+    /// restarted before writing what it received holds other entries at those indexes, and
+    /// would otherwise mark them committed. Under `CommitRule::Durable` every acknowledgment is
+    /// durable, so this is the match index, as before.
+    fn heartbeat_commit(core: &Core, progress: &Progress) -> LogIndex {
+        core.commit_index.min(progress.durable_index)
     }
 
     pub(super) fn handle_append_response(
