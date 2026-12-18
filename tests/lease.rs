@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dedalus_raft::raft::{Config, Effects, Message, Payload, RaftNode, ReadOnly};
+use dedalus_raft::raft::{Config, ConfigChange, Effects, Message, Payload, RaftNode, ReadOnly};
 use dedalus_raft::{Command, LogIndex, NodeId};
 
 const IDS: [NodeId; 3] = [NodeId(1), NodeId(2), NodeId(3)];
@@ -289,4 +289,64 @@ fn full_cluster_restart_elects_a_leader() {
 
     let leader = cluster.elect();
     assert!(cluster.nodes[&leader].term() > term, "the restarted cluster elects in a new term");
+}
+
+/// A lease rests on a quorum's promise not to elect another leader. Once the leader appends a
+/// configuration, a quorum of it may share no voter with the quorum that promised, so the lease
+/// ends until a round under the new configuration confirms leadership.
+#[test]
+fn a_lease_lasts_half_the_minimum_election_timeout_from_its_round() {
+    let mut cluster = Cluster::new();
+    let leader = cluster.elect();
+    cluster.confirm_round(leader);
+    let lease = ELECTION_TIMEOUT.0 / 2;
+
+    // Only the leader's clock runs, and nothing is delivered, so no later
+    // round extends the lease.
+    for tick in 1..=lease {
+        assert!(cluster.lease_read(leader).is_some(), "the lease holds {} ticks in", tick - 1);
+        let effects = cluster.nodes.get_mut(&leader).expect("node exists").tick();
+        cluster.absorb(leader, effects);
+    }
+    assert_eq!(cluster.lease_read(leader), None, "the lease ends {lease} ticks after its round");
+}
+
+#[test]
+fn new_configuration_ends_the_lease_until_its_quorum_confirms() {
+    let mut cluster = Cluster::new();
+    let leader = cluster.elect();
+    cluster.confirm_round(leader);
+    assert!(cluster.lease_read(leader).is_some(), "a confirmed round grants a lease");
+
+    let (removed, _) = Cluster::others(leader);
+    let node = cluster.nodes.get_mut(&leader).expect("node exists");
+    let (_, effects) =
+        node.propose_config_change(&ConfigChange::RemoveVoter(removed)).expect("a voter leaves");
+    cluster.absorb(leader, effects);
+
+    // No lease holds now, so a read starts a round under the new configuration.
+    let node = cluster.nodes.get_mut(&leader).expect("node exists");
+    let (read, effects) = node.request_read_index().expect("the leader starts a round");
+    assert!(
+        !effects.messages.is_empty() && !node.read_index_ready(read),
+        "a lease outlived the configuration it rested on"
+    );
+    cluster.absorb(leader, effects);
+    cluster.deliver_all();
+    assert!(
+        cluster.nodes[&leader].read_index_ready(read),
+        "the new configuration's quorum answers"
+    );
+    assert!(cluster.lease_read(leader).is_some(), "a round under the new configuration renews it");
+}
+
+impl Cluster {
+    /// Run a read-index round from `id` to completion.
+    fn confirm_round(&mut self, id: NodeId) {
+        let node = self.nodes.get_mut(&id).expect("node exists");
+        let (read, effects) = node.request_read_index().expect("the leader starts a round");
+        self.absorb(id, effects);
+        self.deliver_all();
+        assert!(self.nodes[&id].read_index_ready(read), "a quorum confirms the round");
+    }
 }

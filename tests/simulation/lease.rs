@@ -33,8 +33,21 @@ impl Cluster {
             (log.last_term(), log.last_index())
         };
         let floor = restarted.iter().filter_map(|&at| self.nodes[at].as_ref().map(current)).max();
+        // The campaigner's clock runs ahead without bound, breaking its own acknowledgment, so
+        // the leader and the other acknowledgers must still form a quorum: a configuration of
+        // fewer voters may rest the lease on the campaigner alone.
+        let acked = |at: usize| self.lease_acks[at].is_some_and(|tick| clock - tick < window.0);
+        let others_confirm = |campaigner: usize| {
+            self.nodes.iter().flatten().filter(|node| node.is_leader()).all(|leader| {
+                let voter = |id: NodeId| {
+                    id == leader.id() || id != node_id(campaigner) && acked((id.0 - 1) as usize)
+                };
+                leader.configuration().has_quorum(voter)
+            })
+        };
         let campaigners: Vec<usize> = (0..NODES)
             .filter(|at| !restarted.contains(at))
+            .filter(|&at| !acked(at) || others_confirm(at))
             .filter(|&at| {
                 self.nodes[at]
                     .as_ref()

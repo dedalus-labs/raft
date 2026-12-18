@@ -262,6 +262,7 @@ impl Leader {
         let entry = Entry { term: core.term(), index, payload: EntryPayload::Config(new_config) };
         core.log_mut().append(entry);
         self.durable_required.insert(index);
+        self.end_lease_for_new_configuration();
 
         // §4.1: the configuration takes effect once appended, and the entry is
         // replicated to the new configuration's servers.
@@ -583,6 +584,7 @@ impl Leader {
             payload: EntryPayload::Config(target),
         });
         self.durable_required.insert(new_index);
+        self.end_lease_for_new_configuration();
 
         self.reinit_progress(core);
         self.broadcast_append(core, Heartbeat::Skip).with_persist()
