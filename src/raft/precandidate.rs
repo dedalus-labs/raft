@@ -112,6 +112,11 @@ impl PreCandidate {
                     return StepResult::stay(Self::deny_vote(core, &msg));
                 }
 
+                // PreVoteRequest doesn't update term (handled separately)
+                if let Payload::PreVoteRequest(req) = msg.payload {
+                    return Self::handle_prevote_request(core, msg.from, msg.term, req);
+                }
+
                 // Figure 3.1, All Servers: a term T > currentTerm sets currentTerm = T
                 // and converts to follower (§3.3).
                 if msg.term > core.term() {
@@ -133,9 +138,6 @@ impl PreCandidate {
                     Payload::AppendRequest(_)
                     | Payload::InstallSnapshotRequest(_)
                     | Payload::Heartbeat { .. } => self.handle_leader_contact(core, msg.from),
-                    Payload::PreVoteRequest(req) => {
-                        Self::handle_prevote_request(core, msg.from, msg.term, req)
-                    }
                     Payload::VoteRequest(_) => Self::handle_vote_request(core, msg.from),
                     // Skip pre-vote: the leader of this term asks for the election (§3.10).
                     Payload::TimeoutNow if msg.term == core.term() => {
