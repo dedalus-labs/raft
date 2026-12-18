@@ -292,6 +292,18 @@ impl RaftNode {
         self.core.effective_config()
     }
 
+    /// The commit rule in effect: the latest configuration's, or
+    /// `Config::commit_rule` if none in the log fixes one. A rule switches on
+    /// append, so an entry commits under the rule in effect where it sits.
+    pub fn commit_rule(&self) -> CommitRule {
+        self.core.commit_rule()
+    }
+
+    /// The commit rule in effect at `index`, the one an entry there commits under.
+    pub fn commit_rule_at(&self, index: LogIndex) -> CommitRule {
+        self.core.commit_rule_at(index)
+    }
+
     /// Highest index known to be replicated on `id`, while this node leads.
     pub fn match_index(&self, id: NodeId) -> Option<LogIndex> {
         match &self.role {

@@ -155,7 +155,7 @@ impl Follower {
     fn handle_disk_write_complete(&self, core: &Core, index: LogIndex) -> StepResult {
         let durable = index.min(self.matched).min(core.log().last_index());
         match self.leader {
-            Some(leader) if core.config.commit_rule == CommitRule::Received && durable > 0 => {
+            Some(leader) if core.commit_rule() == CommitRule::Received && durable > 0 => {
                 StepResult::stay(Effects::none().with_early_message(Message {
                     from: core.id(),
                     to: leader,
@@ -178,7 +178,7 @@ impl Follower {
     /// otherwise it waits for the write.
     fn acknowledge_append(&mut self, core: &Core, to: NodeId, last: LogIndex) -> Effects {
         self.matched = self.matched.max(last);
-        let received = core.config.commit_rule == CommitRule::Received && last > core.written;
+        let received = core.commit_rule() == CommitRule::Received && last > core.written;
         let resp = Message {
             from: core.id(),
             to,

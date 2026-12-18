@@ -38,9 +38,11 @@ use crate::NodeId;
 /// Internally uses `BTreeSet` for O(log n) membership checks and zero-allocation
 /// iteration. Serializes as sorted vectors for determinism.
 ///
-/// A configuration may also carry a commit rule, which membership changes
-/// keep. A configuration without a rule serializes exactly as one did before
-/// rules existed.
+/// A configuration may also fix the group's commit rule. Like membership, the
+/// rule takes effect when its entry is appended (§4.1), so every server
+/// switches at the same point in the log. `None` leaves the rule to
+/// `Config::commit_rule`. A configuration without a rule serializes exactly as
+/// one did before rules existed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "wire::Wire", from = "wire::Wire")]
 pub enum Configuration {
@@ -459,6 +461,9 @@ pub enum ConfigChange {
     /// Set a completely new configuration, through joint consensus when more
     /// than one voter changes.
     SetMembers(Members),
+    /// Fix the commit rule, keeping the members. Like any configuration, it
+    /// takes effect on append, so the group switches at one point in its log.
+    SetCommitRule(CommitRule),
 }
 
 impl ConfigChange {
@@ -520,6 +525,11 @@ impl ConfigChange {
                     return Err(ConfigChangeError::AlreadyVoter(*id));
                 }
             }
+            ConfigChange::SetCommitRule(rule) => {
+                if current.commit_rule() == Some(*rule) {
+                    return Err(ConfigChangeError::NoChange);
+                }
+            }
         }
 
         Ok(())
@@ -532,7 +542,7 @@ impl ConfigChange {
             Configuration::Simple { voters, learners, .. } => (voters.clone(), learners.clone()),
             Configuration::Joint { new, learners, .. } => (new.clone(), learners.clone()),
         };
-        // Membership changes keep the rule.
+        // Membership changes keep the rule; only `SetCommitRule` changes it.
         let commit_rule = current.commit_rule();
 
         match self {
@@ -578,6 +588,9 @@ impl ConfigChange {
                     }
                 }
             }
+            ConfigChange::SetCommitRule(rule) => {
+                Configuration::Simple { voters, learners, commit_rule: Some(*rule) }
+            }
         }
     }
 }
@@ -603,7 +616,7 @@ pub enum ConfigChangeError {
     NotLearner(NodeId),
     /// Change would result in an empty cluster.
     WouldBeEmpty,
-    /// No actual change (voters and learners identical).
+    /// No actual change (same voters, learners and commit rule).
     NoChange,
     /// This node is not the leader.
     NotLeader,
@@ -819,6 +832,21 @@ mod tests {
         let grown = ConfigChange::SetMembers(members).apply(&current);
         let expected = Configuration::simple([NodeId(0), NodeId(1), NodeId(3)]);
         assert_eq!(grown, expected.with_commit_rule(rule));
+    }
+
+    #[test]
+    fn set_commit_rule_keeps_members_and_refuses_no_change() {
+        let current = Configuration::simple_with_learners([NodeId(0), NodeId(1)], [NodeId(2)]);
+        let change = ConfigChange::SetCommitRule(CommitRule::Received);
+        assert_eq!(change.validate(&current), Ok(()));
+        let next = change.apply(&current);
+        assert_eq!(next, current.clone().with_commit_rule(CommitRule::Received));
+        assert_eq!(change.validate(&next), Err(ConfigChangeError::NoChange));
+        let back = ConfigChange::SetCommitRule(CommitRule::Durable);
+        assert_eq!(back.apply(&next), current.with_commit_rule(CommitRule::Durable));
+
+        let joint = Configuration::joint([NodeId(0)], [NodeId(1), NodeId(2)]);
+        assert_eq!(change.validate(&joint), Err(ConfigChangeError::ChangeInProgress));
     }
 
     #[test]

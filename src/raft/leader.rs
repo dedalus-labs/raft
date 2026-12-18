@@ -217,6 +217,11 @@ impl Leader {
         // Validate the change
         let current = core.effective_config();
         change.validate(&current)?;
+        // The rule may come from `Config::commit_rule`, which the
+        // configuration alone cannot see.
+        if *change == ConfigChange::SetCommitRule(core.commit_rule()) {
+            return Err(ConfigChangeError::NoChange);
+        }
 
         // §4.2.1: a new server joins as a non-voting member and is promoted only
         // once caught up. Stricter than Figure 4.1 AddServer step 2's rounds: the
@@ -486,7 +491,11 @@ impl Leader {
         // needs both majorities (§4.3).
         let config = core.effective_config();
         let max_possible = core.log().last_index();
-        let received = core.config.commit_rule == CommitRule::Received;
+        // An entry commits under the rule in effect where it sits in the log.
+        // Every entry that changes the rule is durable-required, and so is
+        // this leader's first entry, so no received candidate lies past an
+        // uncommitted change: the rule at the commit index is each one's.
+        let received = core.commit_rule_at(core.commit_index) == CommitRule::Received;
         let own_durable = self.durable_index(core.id());
         let committed = core.commit_index;
         // Received acknowledgments never commit past an entry that must be durable.
