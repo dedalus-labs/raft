@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.0-alpha.2](https://github.com/dedalus-labs/raft/compare/v0.1.0-alpha.1...v0.1.0-alpha.2) (2026-12-18)
+
+
+### Features
+
+* **raft:** commit on the leader's disk and a quorum's receipt ([7cf9f78](https://github.com/dedalus-labs/raft/commit/7cf9f784701fdf0676557f630c47f7e2876b84d5))
+* **raft:** let a configuration carry a commit rule ([#16](https://github.com/dedalus-labs/raft/issues/16)) ([12cf27f](https://github.com/dedalus-labs/raft/commit/12cf27f46f3e17ac91d5af54044b165bdea62f57))
+* **raft:** switch the commit rule through the log ([#15](https://github.com/dedalus-labs/raft/issues/15)) ([c2ee2f3](https://github.com/dedalus-labs/raft/commit/c2ee2f3e68f1e7b69d5f15c4b62ac3a3a0cdc551))
+
+
+### Bug Fixes
+
+* **raft:** end the lease when the leader appends a configuration ([#13](https://github.com/dedalus-labs/raft/issues/13)) ([c39a3ed](https://github.com/dedalus-labs/raft/commit/c39a3edc0e4df09bb0ef8787ce2a945667c3cd3f))
+* **raft:** heartbeat only what a follower acknowledged durably ([#9](https://github.com/dedalus-labs/raft/issues/9)) ([fcca43a](https://github.com/dedalus-labs/raft/commit/fcca43a4942bba606d199ca77385b7104d28fde8))
+* **raft:** restate durable acknowledgments the network lost ([#14](https://github.com/dedalus-labs/raft/issues/14)) ([15c1441](https://github.com/dedalus-labs/raft/commit/15c14413ddcf8fcae15e6ec51d76a81df0059090))
+
 ## [0.1.0-alpha.1](https://github.com/dedalus-labs/raft/compare/v0.0.1...v0.1.0-alpha.1) (2026-11-30)
 
 
