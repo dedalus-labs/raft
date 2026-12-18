@@ -9,8 +9,9 @@
 #![allow(clippy::expect_used, clippy::cast_possible_truncation)]
 
 use dedalus_raft::raft::{
-    AppendResponse, CommitRule, Config, ConfigChange, ConfigChangeError, Effects,
-    InstallSnapshotRequest, Message, Payload, VoteResponse,
+    AppendRequest, AppendResponse, CommitRule, Config, ConfigChange, ConfigChangeError,
+    Configuration, Effects, Entry, EntryPayload, InstallSnapshotRequest, Message, Payload,
+    VoteResponse,
 };
 use dedalus_raft::{Command, LogIndex, NodeId, RaftNode};
 
@@ -166,4 +167,73 @@ fn snapshot_carries_the_rule() {
         payload: Payload::InstallSnapshotRequest(InstallSnapshotRequest { meta }),
     });
     assert_eq!(follower.commit_rule(), CommitRule::Received);
+}
+
+fn append(term: u64, prev: (LogIndex, u64), entries: Vec<Entry>) -> Message {
+    Message {
+        from: NodeId(0),
+        to: NodeId(1),
+        term,
+        payload: Payload::AppendRequest(AppendRequest {
+            prev_log_index: prev.0,
+            prev_log_term: prev.1,
+            entries,
+            leader_commit: 0,
+        }),
+    }
+}
+
+fn command(term: u64, index: LogIndex) -> Entry {
+    Entry { term, index, payload: EntryPayload::Command(Command(vec![index as u8])) }
+}
+
+fn rule(term: u64, index: LogIndex, rule: CommitRule) -> Entry {
+    let configuration = Configuration::simple(VOTERS.iter().copied()).with_commit_rule(rule);
+    Entry { term, index, payload: EntryPayload::Config(configuration) }
+}
+
+fn acknowledgment(messages: &[Message]) -> Option<(LogIndex, bool)> {
+    messages.iter().find_map(|message| match message.payload {
+        Payload::AppendResponse(AppendResponse { success: true, last_log_index, durable }) => {
+            Some((last_log_index, durable))
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn follower_acknowledges_receipt_once_it_appends_the_switch_and_reverts_on_truncation() {
+    let mut node = RaftNode::new(config(NodeId(1), CommitRule::Durable), VOTERS);
+    let effects =
+        node.step(append(1, (0, 0), vec![command(1, 1), rule(1, 2, CommitRule::Received)]));
+    assert_eq!(node.commit_rule(), CommitRule::Received);
+    assert_eq!(acknowledgment(&effects.early_messages), Some((2, false)));
+    let effects = node.disk_write_complete(2);
+    assert_eq!(acknowledgment(&effects.early_messages), Some((2, true)));
+
+    // Term 2's leader never had the switch, and its log replaces it.
+    let effects = node.step(append(2, (1, 1), vec![command(2, 2)]));
+    assert_eq!(node.commit_rule(), CommitRule::Durable, "the rule left with its entry");
+    assert!(effects.early_messages.is_empty());
+    assert_eq!(acknowledgment(&effects.messages), Some((2, true)));
+}
+
+#[test]
+fn follower_acknowledges_only_after_its_write_once_it_appends_a_switch_to_durable() {
+    let mut node = RaftNode::new(config(NodeId(1), CommitRule::Received), VOTERS);
+    let effects = node.step(append(1, (0, 0), vec![command(1, 1)]));
+    assert_eq!(acknowledgment(&effects.early_messages), Some((1, false)));
+
+    let effects = node.step(append(1, (1, 1), vec![rule(1, 2, CommitRule::Durable)]));
+    assert!(effects.early_messages.is_empty());
+    assert_eq!(acknowledgment(&effects.messages), Some((2, true)), "it covers the earlier receipt");
+}
+
+#[test]
+fn restart_keeps_the_rule_from_the_log() {
+    let mut node = RaftNode::new(config(NodeId(1), CommitRule::Durable), VOTERS);
+    node.step(append(1, (0, 0), vec![rule(1, 1, CommitRule::Received)]));
+    let disk = node.persistent().clone();
+    let node = RaftNode::restore(config(NodeId(1), CommitRule::Durable), disk);
+    assert_eq!(node.commit_rule(), CommitRule::Received);
 }

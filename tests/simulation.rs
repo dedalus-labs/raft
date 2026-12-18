@@ -108,7 +108,10 @@ struct Cluster {
     timeout_nows: Vec<Message>,
     next_command: u64,
     read_only: ReadOnly,
+    /// The rule each node starts with, until a configuration fixes one.
     commit_rule: CommitRule,
+    /// Whether leaders switch the commit rule through the log.
+    switching: bool,
     /// Set once a crash discarded a received but unwritten follower log,
     /// after which committed entries that were not durable on a quorum may
     /// be lost, the exposure `CommitRule::Received` accepts.
@@ -277,6 +280,22 @@ impl Cluster {
         }
     }
 
+    /// Switch the commit rule through the log, to whichever rule is not in effect.
+    #[rule(weight = 0.5)]
+    fn switch_rule(&mut self, tc: TestCase) {
+        tc.assume(self.switching);
+        let index = Self::draw_node(&tc);
+        let Some(node) = self.nodes[index].as_mut() else { return tc.assume(false) };
+        tc.assume(node.is_leader());
+        let rule = match node.commit_rule() {
+            CommitRule::Durable => CommitRule::Received,
+            CommitRule::Received => CommitRule::Durable,
+        };
+        if let Ok((_, effects)) = node.propose_config_change(&ConfigChange::SetCommitRule(rule)) {
+            self.absorb(index, effects);
+        }
+    }
+
     /// Move leadership from a leader to a drawn voter (§3.10).
     #[rule(weight = 1.0)]
     fn transfer(&mut self, tc: TestCase) {
@@ -394,6 +413,17 @@ fn raft_received_safety(tc: TestCase) {
     hegel::stateful::machine(Cluster::new(ReadOnly::Safe, false, CommitRule::Received, &tc))
         .steps(600)
         .run(tc);
+}
+
+/// Leaders switch between the durable and received rules through the log,
+/// while followers write and crash as each rule allows.
+#[hegel::test]
+fn raft_switching_safety(tc: TestCase) {
+    hegel::stateful::machine(
+        Cluster::new(ReadOnly::Safe, false, CommitRule::Durable, &tc).switching(),
+    )
+    .steps(600)
+    .run(tc);
 }
 
 /// Lease reads keep Read Index Safety while clocks advance in lockstep.

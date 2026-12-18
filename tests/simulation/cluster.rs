@@ -49,6 +49,7 @@ impl Cluster {
             next_command: 0,
             read_only,
             commit_rule,
+            switching: false,
             lossy: false,
             lockstep,
             clock: 0,
@@ -76,12 +77,13 @@ impl Cluster {
     /// Under `CommitRule::Received` a follower's write is pending too, and only
     /// its early acknowledgments may pass it: a step that sends anything else
     /// writes first and reports the write, as the runtime reports each one.
+    /// The rule is the node's own, which a configuration may have switched.
     pub(super) fn absorb(&mut self, index: usize, effects: Effects) {
         let Some(node) = self.nodes[index].as_mut() else { return };
         self.stats.observe_role(index, node);
         let parallel = self.leading[index] && node.is_leader();
         self.leading[index] = node.is_leader();
-        let deferred = self.commit_rule == CommitRule::Received && !parallel;
+        let deferred = node.commit_rule() == CommitRule::Received && !parallel;
         if effects.persist && !parallel && !deferred {
             self.disks[index] = node.persistent().clone();
         }
@@ -129,6 +131,12 @@ impl Cluster {
                 self.nodes[index].as_mut().expect("still up").disk_write_complete(written);
             self.absorb(index, effects);
         }
+    }
+
+    /// Let leaders switch the commit rule through the log.
+    pub(super) fn switching(mut self) -> Self {
+        self.switching = true;
+        self
     }
 
     pub(super) fn draw_snapshot(tc: &TestCase, len: usize) -> usize {
