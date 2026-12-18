@@ -132,8 +132,10 @@ pub struct Config {
     pub check_quorum: bool,
     /// How reads confirm leadership; leases are off by default.
     pub read_only: ReadOnly,
-    /// What an acknowledgment must mean before it counts toward commitment.
-    /// Every member of a group should use the same rule.
+    /// What an acknowledgment must mean before it counts toward commitment,
+    /// until a configuration in the log fixes the rule
+    /// (`ConfigChange::SetCommitRule`). Every member of a group should start
+    /// with the same rule.
     pub commit_rule: CommitRule,
 }
 
@@ -353,7 +355,7 @@ impl Core {
     /// Highest index no longer exposed to loss: the commit index, or under
     /// `CommitRule::Received` the highest committed index durable on a quorum.
     pub(crate) fn finalized_index(&self) -> LogIndex {
-        match self.config.commit_rule {
+        match self.commit_rule_at(self.commit_index) {
             CommitRule::Durable => self.commit_index,
             CommitRule::Received => self.durable_commit_index.min(self.commit_index),
         }
@@ -467,6 +469,23 @@ impl Core {
             .config_at(index)
             .cloned()
             .unwrap_or_else(|| self.persistent.bootstrap_config.clone())
+    }
+
+    /// The commit rule in effect at the end of the log (§4.1: a configuration
+    /// takes effect on append).
+    pub fn commit_rule(&self) -> CommitRule {
+        self.commit_rule_at(self.persistent.log.last_index())
+    }
+
+    /// The commit rule in effect at `index`: the latest configuration's at or
+    /// before it, or `Config::commit_rule` if none fixes one.
+    pub fn commit_rule_at(&self, index: LogIndex) -> CommitRule {
+        self.persistent
+            .log
+            .config_at(index)
+            .unwrap_or(&self.persistent.bootstrap_config)
+            .commit_rule()
+            .unwrap_or(self.config.commit_rule)
     }
 
     /// Check if there's a pending (uncommitted) configuration change.
