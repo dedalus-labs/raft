@@ -27,6 +27,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use super::core::CommitRule;
 use crate::NodeId;
 
 /// A cluster configuration.
@@ -36,14 +37,19 @@ use crate::NodeId;
 ///
 /// Internally uses `BTreeSet` for O(log n) membership checks and zero-allocation
 /// iteration. Serializes as sorted vectors for determinism.
+///
+/// A configuration may also carry a commit rule, which membership changes
+/// keep. A configuration without a rule serializes exactly as one did before
+/// rules existed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "wire::Wire", from = "wire::Wire")]
 pub enum Configuration {
     /// Simple configuration with a single set of voters.
     Simple {
-        #[serde(with = "btreeset_as_vec")]
         voters: BTreeSet<NodeId>,
-        #[serde(with = "btreeset_as_vec")]
         learners: BTreeSet<NodeId>,
+        /// The commit rule this configuration fixes, if any.
+        commit_rule: Option<CommitRule>,
     },
 
     /// Joint configuration during a transition (§4.3).
@@ -52,15 +58,95 @@ pub enum Configuration {
     /// This is the C_{old,new} state in the dissertation.
     Joint {
         /// The old configuration we're transitioning from.
-        #[serde(with = "btreeset_as_vec")]
         old: BTreeSet<NodeId>,
         /// The new configuration we're transitioning to.
-        #[serde(with = "btreeset_as_vec")]
         new: BTreeSet<NodeId>,
         /// Non-voting learners (replicated but not counted in quorums).
-        #[serde(with = "btreeset_as_vec")]
         learners: BTreeSet<NodeId>,
+        /// The commit rule this configuration fixes, if any.
+        commit_rule: Option<CommitRule>,
     },
+}
+
+/// The serialized form. The first two variants are the original encoding of
+/// a configuration without a rule, so logs and snapshots written before rules
+/// existed decode unchanged, including in formats that are not
+/// self-describing. A rule adds a variant rather than a field.
+mod wire {
+    use super::{BTreeSet, CommitRule, Configuration, NodeId, btreeset_as_vec};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Serialize, Deserialize)]
+    pub(super) enum Wire {
+        Simple {
+            #[serde(with = "btreeset_as_vec")]
+            voters: BTreeSet<NodeId>,
+            #[serde(with = "btreeset_as_vec")]
+            learners: BTreeSet<NodeId>,
+        },
+        Joint {
+            #[serde(with = "btreeset_as_vec")]
+            old: BTreeSet<NodeId>,
+            #[serde(with = "btreeset_as_vec")]
+            new: BTreeSet<NodeId>,
+            #[serde(with = "btreeset_as_vec")]
+            learners: BTreeSet<NodeId>,
+        },
+        SimpleWithRule {
+            #[serde(with = "btreeset_as_vec")]
+            voters: BTreeSet<NodeId>,
+            #[serde(with = "btreeset_as_vec")]
+            learners: BTreeSet<NodeId>,
+            commit_rule: CommitRule,
+        },
+        JointWithRule {
+            #[serde(with = "btreeset_as_vec")]
+            old: BTreeSet<NodeId>,
+            #[serde(with = "btreeset_as_vec")]
+            new: BTreeSet<NodeId>,
+            #[serde(with = "btreeset_as_vec")]
+            learners: BTreeSet<NodeId>,
+            commit_rule: CommitRule,
+        },
+    }
+
+    impl From<Configuration> for Wire {
+        fn from(config: Configuration) -> Self {
+            match config {
+                Configuration::Simple { voters, learners, commit_rule: None } => {
+                    Self::Simple { voters, learners }
+                }
+                Configuration::Simple { voters, learners, commit_rule: Some(commit_rule) } => {
+                    Self::SimpleWithRule { voters, learners, commit_rule }
+                }
+                Configuration::Joint { old, new, learners, commit_rule: None } => {
+                    Self::Joint { old, new, learners }
+                }
+                Configuration::Joint { old, new, learners, commit_rule: Some(commit_rule) } => {
+                    Self::JointWithRule { old, new, learners, commit_rule }
+                }
+            }
+        }
+    }
+
+    impl From<Wire> for Configuration {
+        fn from(wire: Wire) -> Self {
+            match wire {
+                Wire::Simple { voters, learners } => {
+                    Self::Simple { voters, learners, commit_rule: None }
+                }
+                Wire::Joint { old, new, learners } => {
+                    Self::Joint { old, new, learners, commit_rule: None }
+                }
+                Wire::SimpleWithRule { voters, learners, commit_rule } => {
+                    Self::Simple { voters, learners, commit_rule: Some(commit_rule) }
+                }
+                Wire::JointWithRule { old, new, learners, commit_rule } => {
+                    Self::Joint { old, new, learners, commit_rule: Some(commit_rule) }
+                }
+            }
+        }
+    }
 }
 
 /// Serde helper to serialize `BTreeSet` as Vec for stable output.
@@ -91,7 +177,11 @@ mod btreeset_as_vec {
 impl Configuration {
     /// Create a simple configuration from voters.
     pub fn simple(voters: impl IntoIterator<Item = NodeId>) -> Self {
-        Self::Simple { voters: voters.into_iter().collect(), learners: BTreeSet::new() }
+        Self::Simple {
+            voters: voters.into_iter().collect(),
+            learners: BTreeSet::new(),
+            commit_rule: None,
+        }
     }
 
     /// Create a simple configuration with explicit learners.
@@ -102,6 +192,7 @@ impl Configuration {
         Self::Simple {
             voters: voters.into_iter().collect(),
             learners: learners.into_iter().collect(),
+            commit_rule: None,
         }
     }
 
@@ -114,6 +205,7 @@ impl Configuration {
             old: old.into_iter().collect(),
             new: new.into_iter().collect(),
             learners: BTreeSet::new(),
+            commit_rule: None,
         }
     }
 
@@ -127,7 +219,26 @@ impl Configuration {
             old: old.into_iter().collect(),
             new: new.into_iter().collect(),
             learners: learners.into_iter().collect(),
+            commit_rule: None,
         }
+    }
+
+    /// The commit rule this configuration fixes, if any.
+    pub fn commit_rule(&self) -> Option<CommitRule> {
+        match self {
+            Self::Simple { commit_rule, .. } | Self::Joint { commit_rule, .. } => *commit_rule,
+        }
+    }
+
+    /// This configuration with `commit_rule` fixed.
+    #[must_use]
+    pub fn with_commit_rule(mut self, rule: CommitRule) -> Self {
+        match &mut self {
+            Self::Simple { commit_rule, .. } | Self::Joint { commit_rule, .. } => {
+                *commit_rule = Some(rule);
+            }
+        }
+        self
     }
 
     /// Get all unique voters in this configuration.
@@ -269,16 +380,18 @@ impl Configuration {
     pub fn transition_target(&self) -> Option<Configuration> {
         match self {
             Self::Simple { .. } => None,
-            Self::Joint { new, learners, .. } => {
-                Some(Configuration::Simple { voters: new.clone(), learners: learners.clone() })
-            }
+            Self::Joint { new, learners, commit_rule, .. } => Some(Configuration::Simple {
+                voters: new.clone(),
+                learners: learners.clone(),
+                commit_rule: *commit_rule,
+            }),
         }
     }
 }
 
 impl Default for Configuration {
     fn default() -> Self {
-        Self::Simple { voters: BTreeSet::new(), learners: BTreeSet::new() }
+        Self::simple([])
     }
 }
 
@@ -358,7 +471,7 @@ impl ConfigChange {
         }
 
         let (voters, learners) = match current {
-            Configuration::Simple { voters, learners } => (voters, learners),
+            Configuration::Simple { voters, learners, .. } => (voters, learners),
             Configuration::Joint { .. } => unreachable!(),
         };
 
@@ -416,9 +529,11 @@ impl ConfigChange {
     /// a `SetMembers` that changes more than one voter, else a simple one.
     pub fn apply(&self, current: &Configuration) -> Configuration {
         let (voters, learners): (BTreeSet<NodeId>, BTreeSet<NodeId>) = match current {
-            Configuration::Simple { voters, learners } => (voters.clone(), learners.clone()),
+            Configuration::Simple { voters, learners, .. } => (voters.clone(), learners.clone()),
             Configuration::Joint { new, learners, .. } => (new.clone(), learners.clone()),
         };
+        // Membership changes keep the rule.
+        let commit_rule = current.commit_rule();
 
         match self {
             ConfigChange::AddVoter(id) => {
@@ -426,22 +541,22 @@ impl ConfigChange {
                 new_voters.insert(*id);
                 let mut new_learners = learners;
                 new_learners.remove(id);
-                Configuration::Simple { voters: new_voters, learners: new_learners }
+                Configuration::Simple { voters: new_voters, learners: new_learners, commit_rule }
             }
             ConfigChange::RemoveVoter(id) => {
                 let mut new_voters = voters;
                 new_voters.remove(id);
-                Configuration::Simple { voters: new_voters, learners }
+                Configuration::Simple { voters: new_voters, learners, commit_rule }
             }
             ConfigChange::AddLearner(id) => {
                 let mut new_learners = learners;
                 new_learners.insert(*id);
-                Configuration::Simple { voters, learners: new_learners }
+                Configuration::Simple { voters, learners: new_learners, commit_rule }
             }
             ConfigChange::RemoveLearner(id) => {
                 let mut new_learners = learners;
                 new_learners.remove(id);
-                Configuration::Simple { voters, learners: new_learners }
+                Configuration::Simple { voters, learners: new_learners, commit_rule }
             }
             ConfigChange::SetMembers(members) => {
                 let new_voters: BTreeSet<_> = members.voters().iter().copied().collect();
@@ -449,9 +564,18 @@ impl ConfigChange {
                 // §4.1: one voter added or removed switches directly; more go
                 // through C_{old,new} (§4.3).
                 if voters.symmetric_difference(&new_voters).count() > 1 {
-                    Configuration::Joint { old: voters, new: new_voters, learners: new_learners }
+                    Configuration::Joint {
+                        old: voters,
+                        new: new_voters,
+                        learners: new_learners,
+                        commit_rule,
+                    }
                 } else {
-                    Configuration::Simple { voters: new_voters, learners: new_learners }
+                    Configuration::Simple {
+                        voters: new_voters,
+                        learners: new_learners,
+                        commit_rule,
+                    }
                 }
             }
         }
@@ -667,6 +791,34 @@ mod tests {
             joint.transition_target(),
             Some(Configuration::simple_with_learners(vec![NodeId(1), NodeId(2)], vec![]))
         );
+    }
+
+    #[test]
+    fn commit_rule_survives_every_membership_change() {
+        let rule = CommitRule::Received;
+        let ruled = |config: Configuration| config.with_commit_rule(rule);
+        let current =
+            ruled(Configuration::simple_with_learners([NodeId(0), NodeId(1)], [NodeId(2)]));
+        let members = Members::new([NodeId(2), NodeId(3), NodeId(4)], []).expect("disjoint");
+        for change in [
+            ConfigChange::AddVoter(NodeId(2)),
+            ConfigChange::RemoveVoter(NodeId(1)),
+            ConfigChange::AddLearner(NodeId(3)),
+            ConfigChange::RemoveLearner(NodeId(2)),
+            ConfigChange::SetMembers(members),
+        ] {
+            let next = change.apply(&current);
+            assert_eq!(next.commit_rule(), Some(rule), "{change:?} dropped the rule");
+            if let Some(target) = next.transition_target() {
+                assert_eq!(target.commit_rule(), Some(rule), "C_new dropped the rule");
+            }
+        }
+
+        // One voter changed applies directly, keeping the rule (§4.1).
+        let members = Members::new([NodeId(0), NodeId(1), NodeId(3)], []).expect("disjoint");
+        let grown = ConfigChange::SetMembers(members).apply(&current);
+        let expected = Configuration::simple([NodeId(0), NodeId(1), NodeId(3)]);
+        assert_eq!(grown, expected.with_commit_rule(rule));
     }
 
     #[test]
