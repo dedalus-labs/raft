@@ -412,6 +412,8 @@ impl RaftNode {
     /// after durably writing entries up to `index`. This allows the leader
     /// to count its own disk as a "vote" for commit quorum.
     pub fn disk_write_complete(&mut self, index: LogIndex) -> Effects {
+        let written = index.min(self.core.log().last_index());
+        self.core.written = self.core.written.max(written);
         self.step_event(Event::DiskWriteComplete(index))
     }
 

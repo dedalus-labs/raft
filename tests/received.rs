@@ -8,6 +8,8 @@
 //! wait for a quorum's disks.
 #![allow(clippy::expect_used, clippy::cast_possible_truncation)]
 
+use std::collections::BTreeMap;
+
 use dedalus_raft::raft::{
     AppendRequest, AppendResponse, CommitRule, Config, ConfigChange, Effects, Entry, EntryPayload,
     Message, Payload, VoteResponse,
@@ -433,4 +435,112 @@ fn restarted_follower_never_commits_the_stale_entries_it_received_over() {
         let stale = (2..=follower.commit_index()).find(|i| log.term_at(*i) != 2);
         assert_eq!(stale, None, "node 1 committed term 1's entry over the leader's");
     }
+}
+
+#[test]
+fn follower_restates_a_durable_acknowledgment_the_network_lost() {
+    let mut node = RaftNode::new(config(NodeId(1), CommitRule::Received), VOTERS);
+    node.step(append(1, 0, 0, vec![command(1, 1), command(1, 2)]));
+    let lost = node.disk_write_complete(2);
+    assert_eq!(acknowledgment(&lost.early_messages), Some((NodeId(0), 2, true)));
+
+    // The leader's next append, empty or not, finds the entries on disk.
+    let effects = node.step(append(1, 2, 1, Vec::new()));
+    assert!(effects.early_messages.is_empty());
+    assert_eq!(acknowledgment(&effects.messages), Some((NodeId(0), 2, true)));
+}
+
+#[test]
+fn truncated_entries_are_not_durable_until_their_replacements_are_written() {
+    let mut node = RaftNode::new(config(NodeId(1), CommitRule::Received), VOTERS);
+    node.step(append(1, 0, 0, vec![command(1, 1), command(1, 2), command(1, 3)]));
+    node.disk_write_complete(3);
+
+    // Term 2's leader replaces entry 2 and drops entry 3.
+    let mut replace = append(2, 1, 1, vec![command(2, 2)]);
+    replace.from = NodeId(2);
+    let effects = node.step(replace);
+    assert_eq!(acknowledgment(&effects.early_messages), Some((NodeId(2), 2, false)));
+    let mut probe = append(2, 2, 2, Vec::new());
+    probe.from = NodeId(2);
+    let effects = node.step(probe.clone());
+    assert_eq!(acknowledgment(&effects.early_messages), Some((NodeId(2), 2, false)));
+
+    node.disk_write_complete(2);
+    let effects = node.step(probe);
+    assert_eq!(acknowledgment(&effects.messages), Some((NodeId(2), 2, true)));
+}
+
+#[test]
+fn restored_follower_acknowledges_its_disk_as_durable() {
+    let mut node = RaftNode::new(config(NodeId(1), CommitRule::Received), VOTERS);
+    node.step(append(1, 0, 0, vec![command(1, 1), command(1, 2)]));
+    let disk = node.persistent().clone();
+
+    let mut node = RaftNode::restore(config(NodeId(1), CommitRule::Received), disk);
+    let effects = node.step(append(1, 2, 1, Vec::new()));
+    assert_eq!(acknowledgment(&effects.messages), Some((NodeId(0), 2, true)));
+}
+
+/// Three nodes whose disks write each request at once, delivering messages
+/// in the order sent.
+struct Cluster {
+    nodes: BTreeMap<NodeId, RaftNode>,
+    network: Vec<Message>,
+}
+
+impl Cluster {
+    fn absorb(&mut self, id: NodeId, effects: Effects) {
+        self.network.extend(effects.early_messages);
+        self.network.extend(effects.messages);
+        if effects.persist {
+            let node = self.nodes.get_mut(&id).expect("node exists");
+            let written = node.persistent().log.last_index();
+            let effects = node.disk_write_complete(written);
+            self.absorb(id, effects);
+        }
+    }
+
+    /// Deliver every message and what it causes, losing those `lose` picks.
+    fn deliver(&mut self, lose: impl Fn(&Message) -> bool) {
+        while !self.network.is_empty() {
+            for message in std::mem::take(&mut self.network) {
+                if lose(&message) {
+                    continue;
+                }
+                let to = message.to;
+                let effects = self.nodes.get_mut(&to).expect("node exists").step(message);
+                self.absorb(to, effects);
+            }
+        }
+    }
+
+    fn tick(&mut self, id: NodeId) {
+        let effects = self.nodes.get_mut(&id).expect("node exists").tick();
+        self.absorb(id, effects);
+    }
+}
+
+#[test]
+fn leader_commits_its_noop_after_losing_every_durable_acknowledgment() {
+    let nodes = VOTERS
+        .iter()
+        .map(|&id| (id, RaftNode::new(config(id, CommitRule::Received), VOTERS)))
+        .collect();
+    let mut cluster = Cluster { nodes, network: Vec::new() };
+    let durable_ack = |message: &Message| {
+        matches!(message.payload, Payload::AppendResponse(AppendResponse { durable: true, .. }))
+    };
+    while !cluster.nodes[&NodeId(0)].is_leader() {
+        cluster.tick(NodeId(0));
+        cluster.deliver(durable_ack);
+    }
+    assert_eq!(cluster.nodes[&NodeId(0)].commit_index(), 0, "the no-op waits for a durable quorum");
+
+    // The network delivers from here on, and only the leader's clock runs.
+    for _ in 0..100 {
+        cluster.tick(NodeId(0));
+        cluster.deliver(|_| false);
+    }
+    assert_eq!(cluster.nodes[&NodeId(0)].commit_index(), 1, "a heartbeat recovers the lost acks");
 }
