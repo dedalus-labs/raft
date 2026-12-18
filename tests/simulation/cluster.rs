@@ -40,6 +40,7 @@ impl Cluster {
             committed: BTreeMap::new(),
             finalized: BTreeMap::new(),
             commit_floor: vec![0; NODES],
+            lost: BTreeSet::new(),
             leader_logs: vec![None; NODES],
             reads: Vec::new(),
             leading: vec![false; NODES],
