@@ -307,3 +307,130 @@ fn acknowledgment_without_durability_on_the_wire_is_durable() {
         serde_json::from_str(r#"{"success":true,"last_log_index":4}"#).expect("an older sender");
     assert!(resp.durable);
 }
+
+/// A heartbeat skips the consistency check, so the commit it carries must be one the follower
+/// still holds after a restart: what it acknowledged durably, not what it only received.
+#[test]
+fn heartbeat_commits_only_what_the_follower_holds_durably() {
+    let config =
+        config(NodeId(0), CommitRule::Received).with_pipelining(true).with_heartbeat_interval(3);
+    let mut node = elect(config);
+    node.disk_write_complete(1);
+    ack(&mut node, 1, 1, true);
+    let index = propose(&mut node, 1);
+    node.disk_write_complete(index);
+    ack(&mut node, 1, index, false);
+    assert_eq!(node.commit_index(), index);
+
+    // An append still in flight turns the next heartbeat interval into a bare heartbeat.
+    propose(&mut node, 2);
+    let commits: Vec<LogIndex> = (0..20)
+        .flat_map(|_| node.tick().messages)
+        .filter(|message| message.to == NodeId(1))
+        .filter_map(|message| match message.payload {
+            Payload::Heartbeat { commit } => Some(commit),
+            _ => None,
+        })
+        .collect();
+    assert!(!commits.is_empty(), "the leader heartbeats node 1");
+    // Node 1 durably holds the no-op at 1, and only received the entry at `index`.
+    assert!(
+        commits.iter().all(|commit| *commit == 1),
+        "a heartbeat carries what node 1 acknowledged durably, and no more: {commits:?}"
+    );
+}
+
+/// Exchange messages between `leader` and `follower` until neither sends more, or `rounds` pass.
+fn exchange(leader: &mut RaftNode, follower: &mut RaftNode, first: Effects, rounds: usize) {
+    let mut to_follower: Vec<Message> = first
+        .early_messages
+        .into_iter()
+        .chain(first.messages)
+        .filter(|m| m.to == follower.id())
+        .collect();
+    for _ in 0..rounds {
+        let mut to_leader = Vec::new();
+        for message in to_follower.drain(..) {
+            let effects = follower.step(message);
+            to_leader.extend(effects.early_messages.into_iter().chain(effects.messages));
+        }
+        for message in to_leader {
+            let effects = leader.step(message);
+            to_follower.extend(
+                effects
+                    .early_messages
+                    .into_iter()
+                    .chain(effects.messages)
+                    .filter(|m| m.to == follower.id()),
+            );
+        }
+        if to_follower.is_empty() {
+            return;
+        }
+    }
+}
+
+/// A follower holds an older term's entries on disk. The leader overwrites them, commits one
+/// on the follower's receipt, and the follower restarts before writing it. With the leader
+/// still up nothing committed is lost, so the follower must never commit its stale copies.
+#[test]
+fn restarted_follower_never_commits_the_stale_entries_it_received_over() {
+    let follower_config = || config(NodeId(1), CommitRule::Received);
+    let stale = |node: &mut RaftNode, entries: Vec<Entry>| {
+        let mut message = append(1, 0, 0, entries);
+        message.from = NodeId(2);
+        message.to = node.id();
+        node.step(message);
+    };
+    // Term 1's leader, node 2, left index 1 committed everywhere and 2 and 3 on node 1 alone.
+    let mut follower = RaftNode::new(follower_config(), VOTERS);
+    stale(&mut follower, vec![command(1, 1), command(1, 2), command(1, 3)]);
+    let disk = follower.persistent().clone();
+
+    // Node 0 holds index 1 and wins term 2 with node 2's vote; its no-op at 2 commits durably
+    // on node 2, before node 1 hears from it.
+    let leader_config =
+        config(NodeId(0), CommitRule::Received).with_pipelining(true).with_heartbeat_interval(3);
+    let mut leader = RaftNode::new(leader_config, VOTERS);
+    stale(&mut leader, vec![command(1, 1)]);
+    while !leader.is_candidate() {
+        leader.tick();
+    }
+    leader.step(Message {
+        from: NodeId(2),
+        to: NodeId(0),
+        term: leader.term(),
+        payload: Payload::VoteResponse(VoteResponse { granted: true }),
+    });
+    assert!(leader.is_leader());
+    leader.disk_write_complete(2);
+    ack(&mut leader, 2, 2, true);
+    assert_eq!(leader.commit_index(), 2);
+
+    // Index 3 replaces node 1's stale entries and commits on its receipt; its write never runs.
+    let (index, effects) = leader.propose(Command(vec![3])).expect("the leader proposes");
+    leader.disk_write_complete(index);
+    exchange(&mut leader, &mut follower, effects, 10);
+    for _ in 0..20 {
+        if leader.commit_index() == index {
+            break;
+        }
+        let effects = leader.tick();
+        exchange(&mut leader, &mut follower, effects, 10);
+    }
+    assert_eq!(leader.commit_index(), index, "node 1's receipt commits index 3");
+    assert_eq!(follower.persistent().log.term_at(index), 2);
+
+    // Node 1 restarts from its disk, holding term 1's entries at 2 and 3 again.
+    let mut follower = RaftNode::restore(follower_config(), disk);
+    assert_eq!(follower.persistent().log.term_at(index), 1);
+    // An append in flight makes the next heartbeat interval a bare heartbeat.
+    leader.propose(Command(vec![4])).expect("the leader proposes");
+    for _ in 0..20 {
+        let effects = leader.tick();
+        exchange(&mut leader, &mut follower, effects, 10);
+        let log = &follower.persistent().log;
+        let stale = (2..=follower.commit_index()).find(|i| log.term_at(*i) != 2);
+        assert_eq!(stale, None, "node 1 committed term 1's entry over the leader's");
+    }
+}
