@@ -32,7 +32,7 @@ pub enum ReadOnly {
 }
 
 /// What a follower's acknowledgment must mean before it counts toward commitment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CommitRule {
     /// A quorum of voters holds the entry on disk (§3.8).
     #[default]
