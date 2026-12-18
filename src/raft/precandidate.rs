@@ -126,7 +126,7 @@ impl PreCandidate {
 
                 match msg.payload {
                     Payload::PreVoteResponse(resp) => {
-                        self.handle_prevote_response(core, msg.from, resp)
+                        self.handle_prevote_response(core, msg.from, msg.term, resp)
                     }
                     // §9.6: a heartbeat from the leader returns the server to
                     // follower in the same term.
@@ -166,6 +166,7 @@ impl PreCandidate {
         &mut self,
         core: &mut Core,
         from: NodeId,
+        msg_term: u64,
         resp: PreVoteResponse,
     ) -> StepResult {
         // If responder has higher term, step down
@@ -173,7 +174,10 @@ impl PreCandidate {
             core.maybe_update_term(resp.term);
             return StepResult::to_follower(None, Effects::none().with_persist());
         }
-        if resp.term < core.term() {
+        // Ignore responses to pre-vote requests from an older term; a peer at a
+        // lower term still echoes our request term in `msg.term` while reporting
+        // its own term in `resp.term`.
+        if msg_term < core.term() {
             return StepResult::none();
         }
 
@@ -286,5 +290,39 @@ mod tests {
 
         let StepResult { transition, .. } = precandidate.step(&mut core, Event::Message(msg));
         assert!(matches!(transition, Transition::ToTransferCandidate));
+    }
+
+    #[test]
+    fn ignores_stale_prevote_response_from_older_term() {
+        let (mut core, mut precandidate, _) = test_setup();
+        core.maybe_update_term(1);
+
+        let msg = Message {
+            from: NodeId(1),
+            to: NodeId(0),
+            term: 0,
+            payload: Payload::PreVoteResponse(PreVoteResponse { term: 0, granted: true }),
+        };
+
+        let StepResult { transition, .. } = precandidate.step(&mut core, Event::Message(msg));
+        assert!(matches!(transition, Transition::Stay));
+        assert!(!precandidate.pre_votes.contains(&NodeId(1)));
+    }
+
+    #[test]
+    fn steps_down_on_prevote_response_with_higher_responder_term() {
+        let (mut core, mut precandidate, _) = test_setup();
+
+        let msg = Message {
+            from: NodeId(1),
+            to: NodeId(0),
+            term: 0,
+            payload: Payload::PreVoteResponse(PreVoteResponse { term: 2, granted: false }),
+        };
+
+        let StepResult { transition, effects } = precandidate.step(&mut core, Event::Message(msg));
+        assert!(matches!(transition, Transition::ToFollower(None)));
+        assert_eq!(core.term(), 2);
+        assert!(effects.persist);
     }
 }
